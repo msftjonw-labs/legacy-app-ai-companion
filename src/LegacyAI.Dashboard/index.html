@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>LegacyAI | Independent restaurant insights</title>
+  <link rel="stylesheet" href="/styles.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <header><div><h1>LegacyAI</h1><p>Optional insights. An unchanged restaurant application.</p></div><span class="badge">Read-only · Advisory only</span></header>
+  <main>
+    <section aria-label="Connection">
+      <label>Administrator key <input id="key" type="password" autocomplete="off"></label>
+      <button id="connect">Connect</button><button id="logout" class="secondary">Forget key</button>
+      <p>The key stays in this tab's session storage. Never paste source credentials here.</p>
+    </section>
+    <p id="notice" role="status" aria-live="polite">Connect to load your configured sources.</p>
+    <nav><button id="dashboardTab">Weekly dashboard</button><button id="setupTab" class="secondary">Authorized setup</button></nav>
+    <section id="dashboard" aria-label="Weekly insights">
+      <div class="toolbar">
+        <label>Application / source <select id="sources"><option value="">No enabled source</option></select></label>
+        <label>Week containing <input id="week" type="date"></label><button id="changeWeek">Load week</button>
+      </div>
+      <p id="freshness">No source observations yet.</p>
+      <p class="legend"><span>Green: no finding</span> <span>Yellow: minimum staffing, no buffer</span> <span>Red: deterministic shortfall</span></p>
+      <div id="grid" class="scroll"><p>Use setup to connect an explicitly authorized data source.</p></div>
+      <article id="evidence" tabindex="-1" aria-live="polite"><h2>Evidence and explanation</h2><p>Select a time slot. Model text never replaces the numbers in the deterministic evidence.</p></article>
+    </section>
+    <section id="setup" hidden aria-label="Source setup wizard">
+      <h2>Authorized source setup</h2>
+      <p>No process, filesystem, network, or credential scans. A source must be within an administrator-authorized root or HTTP origin.</p>
+      <pre id="authorized"></pre>
+      <form id="wizard">
+        <fieldset><legend>1 · Choose an existing integration surface</legend>
+          <label>Edit configured source <select id="editSource"><option value="">New source</option></select></label>
+          <label>Source ID <input id="sourceId" value="restaurant-snapshot" required pattern="[A-Za-z0-9_-]{1,64}"></label>
+          <label>Application ID <input id="applicationId" value="restaurant" required pattern="[A-Za-z0-9_-]{1,64}"></label>
+          <label>Display name <input id="displayName" value="Restaurant back office" maxlength="120"></label>
+          <label>Adapter <select id="adapter"><option value="sqlite">Read-only SQLite snapshot</option><option value="file">CSV / JSON file</option><option value="http">Existing HTTP GET endpoint</option></select></label>
+          <label>Authorized path or endpoint <input id="location" placeholder="C:\sources\published.db" required></label>
+          <label>HTTP bearer token (optional; blank preserves existing credential on save) <input id="bearer" type="password" autocomplete="off"></label>
+          <button type="button" id="testAccess">Test access</button>
+          <button type="button" id="discover">Inspect and suggest mappings</button>
+        </fieldset>
+        <fieldset><legend>2 · Review and confirm mappings</legend>
+          <label>Mappings JSON <textarea id="mappings" rows="16" spellcheck="false" required></textarea></label>
+          <label>Mapping version <input id="mappingVersion" value="1" required></label>
+          <label>Timezone ID <input id="timezone" value="Pacific Standard Time" required></label>
+          <label>Polling seconds <input id="poll" type="number" min="2" max="3600" value="5" required></label>
+          <label>Covers per server <input id="ratio" type="number" min="1" max="1000" value="10" required></label>
+          <label>Seating capacity <input id="capacity" type="number" min="1" max="100000" value="40" required></label>
+          <details><summary>HTTP pagination and response options</summary>
+            <label>Items property (optional) <input id="itemsProperty"></label>
+            <label>Page parameter (optional) <input id="pageParameter"></label>
+            <label>First page <input id="firstPage" type="number" min="0" value="1"></label>
+            <label>Maximum pages (empty page must terminate pagination) <input id="maxPages" type="number" min="1" max="100" value="10"></label>
+            <label>Timeout seconds <input id="httpTimeout" type="number" min="1" max="30" value="10"></label>
+          </details>
+          <button type="button" id="preview">Preview normalized records</button>
+          <label class="inline"><input id="confirmed" type="checkbox" required> I reviewed the mappings, timezone, quantities, preview, and source authorization.</label>
+        </fieldset>
+        <fieldset><legend>3 · Choose optional inference</legend>
+          <label>Provider <select id="provider"><option value="foundry-local">Microsoft Foundry Local · Phi-4-mini</option><option value="mock">Deterministic mock (no model)</option><option value="openai-compatible">Other explicitly authorized local-compatible endpoint</option></select></label>
+          <label>Full local chat completions URL <input id="modelEndpoint" value="http://127.0.0.1:39839/v1/chat/completions"></label>
+          <label>Loaded Foundry model ID (not the CLI alias) <input id="model" placeholder="Use the ID resolved by start-local.ps1"></label>
+          <label>Model API key (optional) <input id="modelKey" type="password" autocomplete="off"></label>
+          <button type="button" id="saveInference">Save inference selection</button>
+          <p>Inference is local-only, with no cloud fallback. Foundry Local must already have the selected model downloaded and loaded. The mock option is labeled separately and is not model inference.</p>
+        </fieldset>
+        <fieldset><legend>4 · Enable independent analysis</legend>
+          <label class="inline"><input id="enabled" type="checkbox" checked> Enable read-only polling</label>
+          <button type="submit">Save source</button><button type="button" id="removeSource" class="secondary">Remove source configuration</button>
+          <p>This does not modify, install a plugin into, or restart the restaurant application.</p>
+        </fieldset>
+      </form>
+      <label>Recommendation history retention (days; maximum 1000 retained analyses) <input id="retention" type="number" min="1" max="90" value="7"></label>
+      <button id="saveRetention">Save retention</button>
+      <pre id="setupResult" aria-live="polite"></pre>
+    </section>
+  </main>
+  <footer>Source observations → calculated deterministic findings → optional generated explanation. Take all operational actions manually in the restaurant app.</footer>
+</body>
+</html>

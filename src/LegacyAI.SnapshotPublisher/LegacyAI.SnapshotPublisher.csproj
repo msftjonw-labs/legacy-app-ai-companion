@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup><OutputType>Exe</OutputType></PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.16" />
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <ProjectReference Include="..\LegacyAI.BusinessRules\LegacyAI.BusinessRules.csproj" />
+    <ProjectReference Include="..\LegacyAI.AdapterFramework\LegacyAI.AdapterFramework.csproj" />
+  </ItemGroup>
+</Project>

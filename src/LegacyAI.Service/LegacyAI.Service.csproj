@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <ItemGroup>
+    <PackageReference Include="Microsoft.AI.Foundry.Local" Version="2.5.0" />
+    <ProjectReference Include="..\LegacyAI.Contracts\LegacyAI.Contracts.csproj" />
+    <ProjectReference Include="..\LegacyAI.AdapterFramework\LegacyAI.AdapterFramework.csproj" />
+    <ProjectReference Include="..\LegacyAI.Adapters.SQLite\LegacyAI.Adapters.SQLite.csproj" />
+    <ProjectReference Include="..\LegacyAI.Adapters.File\LegacyAI.Adapters.File.csproj" />
+    <ProjectReference Include="..\LegacyAI.Adapters.Http\LegacyAI.Adapters.Http.csproj" />
+    <ProjectReference Include="..\LegacyAI.BusinessRules\LegacyAI.BusinessRules.csproj" />
+    <ProjectReference Include="..\LegacyAI.Inference\LegacyAI.Inference.csproj" />
+    <Content Include="..\LegacyAI.Dashboard\**\*" Link="wwwroot\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

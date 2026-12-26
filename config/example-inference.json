@@ -1,0 +1,7 @@
+{
+  "provider": "foundry-local",
+  "endpoint": "http://127.0.0.1:39839/v1/chat/completions",
+  "model": "Phi-4-mini-instruct-generic-gpu:5",
+  "timeoutSeconds": 30,
+  "maxTokens": 256
+}

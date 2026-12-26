@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup><TargetFramework>net10.0-windows</TargetFramework><OutputType>Exe</OutputType></PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\LegacyAI.Adapters.SQLite\LegacyAI.Adapters.SQLite.csproj" />
+    <ProjectReference Include="..\..\src\LegacyAI.BusinessRules\LegacyAI.BusinessRules.csproj" />
+    <ProjectReference Include="..\..\src\LegacyAI.SnapshotPublisher\LegacyAI.SnapshotPublisher.csproj" />
+    <Compile Include="..\TestKit.cs" Link="TestKit.cs" />
+  </ItemGroup>
+</Project>

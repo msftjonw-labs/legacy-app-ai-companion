@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "id": "restaurant",
+  "applicationId": "restaurant",
+  "adapterType": "http",
+  "endpoint": "http://host.docker.internal:5091/snapshot",
+  "timeZone": "Pacific Standard Time",
+  "enabled": true,
+  "mappings": {
+    "reservations": { "collection": "Reservations", "fields": { "id": "Id", "startsAt": "StartsAt", "endsAt": "EndsAt", "guests": "Guests", "menuItem": "MenuItem" } },
+    "staffShifts": { "collection": "StaffShifts", "fields": { "id": "Id", "startsAt": "StartsAt", "endsAt": "EndsAt", "role": "Role", "employee": "Employee" } },
+    "inventory": { "collection": "InventoryItems", "fields": { "id": "Id", "name": "Name", "quantity": "Quantity", "unitsPerCover": "UnitsPerCover" } },
+    "staffRequests": { "collection": "StaffRequests", "fields": { "id": "Id", "employee": "Employee", "kind": "Kind", "status": "Status", "startsAt": "StartsAt", "endsAt": "EndsAt", "shiftId": "ShiftId", "proposedStart": "ProposedStart", "proposedEnd": "ProposedEnd" } }
+  },
+  "rules": { "coversPerServer": 10, "seatingCapacity": 40 }
+}

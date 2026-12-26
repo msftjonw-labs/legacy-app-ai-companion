@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>LegacyAI local companion</title><link rel="stylesheet" href="style.css"></head>
+<body>
+<header><h1>LegacyAI local companion</h1></header>
+<p id="error" role="alert"></p>
+<section><h2>Application registration</h2><p>Provide only an executable or installed directory.</p>
+<label>Application path <input id="path" placeholder="C:\...\LegacyApplication.exe"></label>
+<div class="registration-actions"><button id="register" title="Create a registration from the application path and discover its data sources. You will be asked to approve any required read-only access.">Start</button><button id="resume" title="Retry discovery and validate data access for the selected application, or the sole registration. This does not restart the service or run analysis." disabled>Validate</button><button id="refresh" title="Reload saved registrations and display their current status. This does not repeat discovery or run analysis.">Refresh</button></div>
+<div id="registrations" hidden></div></section>
+<section><h2>Ask a question</h2><label>Registered application <select id="application"></select></label>
+<label>Ask your question <textarea id="query" maxlength="1000" placeholder="What needs attention in my operations next week?" required></textarea></label>
+<button id="analyze">Submit</button>
+<p id="progress" role="status"></p>
+<div id="answer" hidden><h3>Answer</h3>
+<div id="summary"></div><div id="explanation"></div><div id="result"></div></div></section>
+<script src="app.js"></script>
+</body></html>

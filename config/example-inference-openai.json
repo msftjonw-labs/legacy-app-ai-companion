@@ -1,0 +1,7 @@
+{
+  "provider": "openai-compatible",
+  "endpoint": "http://host.docker.internal:39839/v1/chat/completions",
+  "model": "replace-with-installed-local-model",
+  "timeoutSeconds": 30,
+  "maxTokens": 256
+}

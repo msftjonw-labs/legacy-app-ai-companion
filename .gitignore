@@ -1,0 +1,11 @@
+.tools/
+.deploy/
+.state/
+**/bin/
+**/obj/
+**/TestResults/
+*.db
+*.db-shm
+*.db-wal
+*.user
+*.lnk

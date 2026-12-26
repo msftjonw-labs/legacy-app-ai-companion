@@ -1,0 +1,45 @@
+{
+  "version": 1,
+  "id": "restaurant-sqlite",
+  "applicationId": "restaurant",
+  "displayName": "Authorized restaurant snapshot",
+  "adapterType": "sqlite",
+  "path": "C:\\sources\\published.db",
+  "timeZone": "Pacific Standard Time",
+  "mappingVersion": "1",
+  "pollSeconds": 5,
+  "enabled": true,
+  "mappings": {
+    "reservations": {
+      "collection": "Reservations",
+      "fields": {
+        "id": "Id",
+        "startsAt": "StartsAt",
+        "guests": "Guests",
+        "menuItem": "MenuItem"
+      }
+    },
+    "staffShifts": {
+      "collection": "StaffShifts",
+      "fields": {
+        "id": "Id",
+        "startsAt": "StartsAt",
+        "endsAt": "EndsAt",
+        "role": "Role"
+      }
+    },
+    "inventory": {
+      "collection": "InventoryItems",
+      "fields": {
+        "id": "Id",
+        "name": "Name",
+        "quantity": "Quantity",
+        "unitsPerCover": "UnitsPerCover"
+      }
+    }
+  },
+  "rules": {
+    "coversPerServer": 10,
+    "seatingCapacity": 40
+  }
+}

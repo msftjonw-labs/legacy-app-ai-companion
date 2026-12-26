@@ -1,0 +1,20 @@
+namespace LegacyAI.Contracts;
+
+public sealed record RegistrationPermission(string Path, string Kind, string Reason, bool RequiresWindowsAccess = false);
+public sealed record AppRegistration
+{
+    public string Id { get; init; } = "";
+    public string InputPath { get; init; } = "";
+    public string? Executable { get; init; }
+    public string? DisplayName { get; init; }
+    public string Status { get; init; } = "AwaitingAuthorization";
+    public string Message { get; init; } = "";
+    public RegistrationPermission? Permission { get; init; }
+    public List<RegistrationPermission> GrantedScopes { get; init; } = [];
+    public List<string> Candidates { get; init; } = [];
+    public string? SourcePath { get; init; }
+    public string? Connector { get; init; }
+    public SourceDefinition? Source { get; init; }
+    public DateTimeOffset? LastReadAt { get; init; }
+    public DateTimeOffset UpdatedAt { get; init; } = DateTimeOffset.UtcNow;
+}

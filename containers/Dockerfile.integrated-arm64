@@ -1,0 +1,16 @@
+# escape=`
+FROM mcr.microsoft.com/windows/servercore:ltsc2025-arm64 AS runtime
+USER ContainerAdministrator
+COPY vc_redist.arm64.exe C:\install\vc_redist.arm64.exe
+RUN powershell -NoProfile -Command "$p = Start-Process C:\install\vc_redist.arm64.exe -ArgumentList '/install','/quiet','/norestart' -Wait -PassThru; if ($p.ExitCode -notin @(0,3010)) { exit $p.ExitCode }; Remove-Item C:\install\vc_redist.arm64.exe"
+COPY app C:\app
+
+FROM runtime AS download
+RUN C:\app\LegacyAI.Service.exe --prepare-model
+
+FROM runtime AS final-download
+COPY --from=download C:\models\Microsoft\Phi-4-mini-instruct-generic-cpu-5\v5 C:\models\v5
+ENV LEGACYAI_INTEGRATED=true LEGACYAI_MODEL_PATH=C:\models\v5 ASPNETCORE_URLS=http://+:8080 ORT_DISABLE_TELEMETRY=1
+USER ContainerUser
+ENTRYPOINT ["C:\\app\\LegacyAI.Service.exe"]
+

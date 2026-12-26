@@ -1,0 +1,420 @@
+using System.Diagnostics;
+using System.Globalization;
+using System.Text.Json;
+using LegacyAI.AdapterFramework;
+using LegacyAI.BusinessRules;
+using LegacyAI.Contracts;
+using Microsoft.Data.Sqlite;
+
+namespace LegacyAI.SnapshotPublisher;
+
+public sealed class RegistrationEngine
+{
+    private readonly string file;
+    private readonly object gate = new();
+    private readonly Dictionary<string, AppRegistration> registrations;
+    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { WriteIndented = true };
+
+    public RegistrationEngine(string state)
+    {
+        Directory.CreateDirectory(state);
+        file = Path.Combine(state, "registrations.json");
+        registrations = File.Exists(file)
+            ? JsonSerializer.Deserialize<Dictionary<string, AppRegistration>>(File.ReadAllText(file), Json)
+                ?? throw new InvalidDataException("Registration state is empty.")
+            : new();
+    }
+
+    public IReadOnlyList<AppRegistration> List()
+    {
+        lock (gate) return registrations.Values.OrderBy(r => r.DisplayName).ToArray();
+    }
+
+    public AppRegistration Get(string id)
+    {
+        lock (gate) return registrations.GetValueOrDefault(id) ?? throw new KeyNotFoundException("Registration not found.");
+    }
+
+    public AppRegistration Create(string input)
+    {
+        var full = SafePath(input);
+        var scope = Path.GetExtension(full).Equals(".exe", StringComparison.OrdinalIgnoreCase)
+            ? Path.GetDirectoryName(full)! : full;
+        var registration = new AppRegistration
+        {
+            Id = Guid.NewGuid().ToString("N"), InputPath = full,
+            Permission = new(scope, "directory", "Read application metadata and associated configuration, at most two directory levels. No application files will be modified."),
+            Message = "Authorize scoped discovery to continue."
+        };
+        lock (gate) { Save(registration); return registration; }
+    }
+
+    public AppRegistration Authorize(string id)
+    {
+        lock (gate)
+        {
+            var registration = Get(id);
+            var permission = registration.Permission ?? throw new ArgumentException("No permission is pending.");
+            var granted = registration.GrantedScopes.ToList();
+            if (!granted.Any(p => p.Path.Equals(permission.Path, StringComparison.OrdinalIgnoreCase) && p.Kind == permission.Kind))
+                granted.Add(permission with { RequiresWindowsAccess = false });
+            return Discover(registration with { GrantedScopes = granted, Permission = null });
+        }
+    }
+
+    public AppRegistration Resume(string id)
+    {
+        lock (gate) return Discover(Get(id));
+    }
+
+    public AppRegistration SelectSource(string id, string path)
+    {
+        lock (gate)
+        {
+            var registration = Get(id);
+            var source = SafePath(path);
+            return Discover(registration with { SourcePath = source, Permission = null, Source = null, Connector = null, LastReadAt = null });
+        }
+    }
+    public AppRegistration SelectApplication(string id, string path)
+    {
+        lock (gate)
+        {
+            var registration = Get(id);
+            var executable = SafePath(path);
+            if (!Path.GetExtension(executable).Equals(".exe", StringComparison.OrdinalIgnoreCase))
+                throw new ArgumentException("Select a Windows application executable.");
+            var scopes = registration.GrantedScopes.Where(p => p.Kind == "directory" &&
+                (executable.StartsWith(p.Path.TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase))).ToList();
+            return Discover(registration with { InputPath = executable, Executable = null, SourcePath = null,
+                Source = null, Connector = null, Permission = null, LastReadAt = null, GrantedScopes = scopes, Candidates = [] });
+        }
+    }
+
+    private AppRegistration Discover(AppRegistration registration)
+    {
+        var accessPath = registration.InputPath;
+        var accessKind = "file";
+        try
+        {
+            if (!Allowed(registration.InputPath, registration))
+                return Save(registration with { Status = "AwaitingAuthorization", Permission = new(
+                    Path.GetExtension(registration.InputPath).Equals(".exe", StringComparison.OrdinalIgnoreCase)
+                        ? Path.GetDirectoryName(registration.InputPath)! : registration.InputPath,
+                    "directory", "Read metadata and associated configuration within this application directory."),
+                    Message = "Authorize the installation directory before discovery." });
+            RejectLinks(registration.InputPath);
+            var attributes = File.GetAttributes(registration.InputPath);
+            if (!attributes.HasFlag(FileAttributes.Directory) && !Path.GetExtension(registration.InputPath).Equals(".exe", StringComparison.OrdinalIgnoreCase))
+                throw new ArgumentException("Provide an installed application directory or a Windows executable, not a data file.");
+            var root = attributes.HasFlag(FileAttributes.Directory) ? registration.InputPath : Path.GetDirectoryName(registration.InputPath)!;
+            var executables = attributes.HasFlag(FileAttributes.Directory)
+                ? Directory.EnumerateFiles(root, "*.exe").Take(21).ToArray() : [registration.InputPath];
+            var executable = executables.FirstOrDefault(p => Path.GetFileName(p).Equals("RestaurantLegacyApp.exe", StringComparison.OrdinalIgnoreCase));
+            if (executable is null && executables.Length == 1) executable = executables[0];
+            if (executable is null)
+                return Save(registration with { Status = "NeedsInput", Message = "Select one application executable; the directory did not identify one unambiguous application." });
+            RejectLinks(executable);
+            var metadata = FileVersionInfo.GetVersionInfo(executable);
+            registration = registration with { Executable = executable, DisplayName =
+                Path.GetFileName(executable).Equals("RestaurantLegacyApp.exe", StringComparison.OrdinalIgnoreCase) ? "Restaurant Back Office" :
+                string.IsNullOrWhiteSpace(metadata.ProductName) || metadata.ProductName.Contains(".NET", StringComparison.OrdinalIgnoreCase)
+                    ? Path.GetFileNameWithoutExtension(executable) : metadata.ProductName };
+            accessPath = root;
+            accessKind = "directory";
+            var candidates = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            if (registration.SourcePath is null)
+            foreach (var path in AssociatedFiles(root, 0))
+            {
+                if (DatabaseExtension(path)) candidates.Add(path);
+                if (Path.GetExtension(path).Equals(".json", StringComparison.OrdinalIgnoreCase) && new FileInfo(path).Length <= 65536)
+                {
+                    using var config = JsonDocument.Parse(File.ReadAllText(path));
+                    if (config.RootElement.ValueKind != JsonValueKind.Object) continue;
+                    foreach (var property in config.RootElement.EnumerateObject())
+                        if (property.Name is "databasePath" or "dataSource" or "exportPath" && property.Value.ValueKind == JsonValueKind.String)
+                        {
+                            var value = property.Value.GetString()!;
+                            if (value.Length > 0 && value.Length < 1024)
+                                candidates.Add(SafePath(Path.IsPathFullyQualified(value) ? value : Path.Combine(root, value)));
+                        }
+                }
+            }
+            if (candidates.Count == 0 && Path.GetFileName(executable).Equals("RestaurantLegacyApp.exe", StringComparison.OrdinalIgnoreCase))
+                candidates.Add(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "RestaurantLegacyApp", "restaurant.db"));
+            registration = registration with { Candidates = candidates.Take(20).ToList() };
+            var sourcePath = registration.SourcePath ?? (candidates.Count == 1 ? candidates.Single() : null);
+            if (sourcePath is null)
+                return Save(registration with { Status = "NeedsInput", Message = candidates.Count == 0
+                    ? "Application identified. Supply an approved database or JSON export path; no supported source reference was found."
+                    : "Multiple sources were found. Select the correct source; discovery will not guess." });
+            accessPath = sourcePath;
+            accessKind = "file";
+            registration = registration with { SourcePath = sourcePath };
+            if (!Allowed(sourcePath, registration))
+                return Save(registration with { Status = "AwaitingAuthorization", Permission = new(sourcePath, "file",
+                    "Read this operational source and, for SQLite, its existing WAL/SHM sidecars. Permission does not authorize database writes."),
+                    Message = "Application identified; its referenced data source needs your authorization." });
+            RejectLinks(sourcePath);
+            var data = Read(sourcePath);
+            var mappings = BuildMappings(data);
+            if (!mappings.ContainsKey("reservations"))
+                return Save(registration with { Status = "NeedsInput", Message = "Source is readable, but no validated reservation mapping exists. Supply a vendor export or a reviewed connector profile.", Connector = null });
+            var source = new SourceDefinition
+            {
+                Id = registration.Id, ApplicationId = "restaurant", DisplayName = registration.DisplayName ?? "Restaurant",
+                AdapterType = "http", MappingVersion = "reviewed-restaurant-v2", Enabled = true, Mappings = mappings
+            };
+            var normalized = Normalizer.Normalize(source, "host-bridge", data, null);
+            _ = new RestaurantRules().Evaluate(normalized.Snapshot,
+                RestaurantRules.WeekOf(DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeBySystemTimeZoneId(DateTimeOffset.UtcNow, source.TimeZone).DateTime)), source.TimeZone, source.Rules);
+            return Save(registration with { Status = "Ready", Permission = null, Source = source,
+                LastReadAt = DateTimeOffset.UtcNow,
+                Connector = "reviewed-read-only-" + (DatabaseExtension(sourcePath) ? "sqlite" : "json"),
+                Message = "Reviewed connector template assembled; mapped source records validated. Ready for analysis; unmapped entities remain explicitly unobserved." });
+        }
+        catch (UnauthorizedAccessException exception)
+        {
+            Trace.TraceWarning("Registration awaits Windows access: {0}", exception.GetType().Name);
+            return Save(registration with { Status = "AwaitingAuthorization", Permission = new(accessPath, accessKind,
+                "Windows denied read access. Grant the bridge identity access through supported Windows permissions, then Resume. Web consent alone cannot override Windows ACLs.", true),
+                Message = "Progress saved; waiting for Windows authorization." });
+        }
+        catch (SqliteException exception) when (exception.SqliteErrorCode is 3 or 8 or 23 ||
+            exception.SqliteErrorCode == 14 && File.Exists(accessPath))
+        {
+            Trace.TraceWarning("Registration awaits SQLite source access: {0}", exception.SqliteErrorCode);
+            return Save(registration with { Status = "AwaitingAuthorization", Permission = new(accessPath, "file",
+                "Arrange supported read access to the database and existing WAL/SHM state, then Resume. If safe read-only access is unavailable, select a vendor export instead; never grant the service source writes.", true),
+                Message = "Progress saved; SQLite source authorization requires attention." });
+        }
+        catch (Exception exception) when (exception is IOException or JsonException or SqliteException or AdapterException or ArgumentException)
+        {
+            Trace.TraceWarning("Registration requires correction: {0}", exception.GetType().Name);
+            return Save(registration with { Status = "NeedsInput", Message = "Discovery/validation failed: " + exception.Message });
+        }
+    }
+
+    public RawData Snapshot(string id)
+    {
+        lock (gate)
+        {
+            var registration = Get(id);
+            if (registration.Status != "Ready" || registration.SourcePath is null || !Allowed(registration.SourcePath, registration))
+                throw new InvalidOperationException("Registration is not ready or source access is not authorized.");
+            try
+            {
+                RejectLinks(registration.SourcePath);
+                var data = Read(registration.SourcePath);
+                _ = Normalizer.Normalize(registration.Source!, "host-bridge", data, null);
+                Save(registration with { LastReadAt = DateTimeOffset.UtcNow });
+                return data;
+            }
+            catch (UnauthorizedAccessException exception)
+            {
+                Trace.TraceWarning("Registered source awaits renewed Windows access: {0}", exception.GetType().Name);
+                Save(registration with { Status = "AwaitingAuthorization", Permission = new(registration.SourcePath, "file",
+                    "Restore Windows read access for the bridge identity, then Resume.", true), Message = "Source access changed; previous observations are stale." });
+                throw;
+            }
+            catch (Exception exception) when (exception is IOException or SqliteException or AdapterException or JsonException or ArgumentException)
+            {
+                Trace.TraceWarning("Registered source failed: {0}", exception.GetType().Name);
+                Save(registration with { Status = "NeedsInput", Message = "Source read failed; previous observations are stale. " + exception.Message });
+                throw;
+            }
+        }
+    }
+
+    private AppRegistration Save(AppRegistration registration)
+    {
+        registration = registration with { UpdatedAt = DateTimeOffset.UtcNow };
+        registrations[registration.Id] = registration;
+        var temporary = file + ".tmp";
+        File.WriteAllText(temporary, JsonSerializer.Serialize(registrations, Json));
+        File.Move(temporary, file, true);
+        return registration;
+    }
+
+    private static string SafePath(string value)
+    {
+        if (string.IsNullOrWhiteSpace(value) || value.Length > 1024 || !Path.IsPathFullyQualified(value) || value.StartsWith(@"\\") || value.Contains('\0'))
+            throw new ArgumentException("Provide one local application/source path.");
+        var full = Path.GetFullPath(value).TrimEnd(Path.DirectorySeparatorChar);
+        if (full.Equals(Path.GetPathRoot(full)?.TrimEnd(Path.DirectorySeparatorChar), StringComparison.OrdinalIgnoreCase) ||
+            full[2..].Contains(':'))
+            throw new ArgumentException("Drive roots and alternate data streams are not permitted discovery scopes.");
+        return full;
+    }
+
+    private static bool Allowed(string path, AppRegistration registration) =>
+        registration.GrantedScopes.Any(p => p.Path.Equals(path, StringComparison.OrdinalIgnoreCase) ||
+            p.Kind == "directory" && path.StartsWith(p.Path.TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase) &&
+                Path.GetRelativePath(p.Path, path).Split('\\').Length <= 2);
+
+    private static void RejectLinks(string path)
+    {
+        var cursor = path;
+        while (!string.IsNullOrEmpty(cursor))
+        {
+            if (File.GetAttributes(cursor).HasFlag(FileAttributes.ReparsePoint))
+                throw new IOException("Reparse-point paths are not supported. Select the real authorized directory.");
+            cursor = Path.GetDirectoryName(cursor);
+        }
+    }
+
+    private static IEnumerable<string> AssociatedFiles(string root, int depth)
+    {
+        var entries = Directory.EnumerateFileSystemEntries(root).Where(p => Directory.Exists(p) ||
+            Path.GetExtension(p).ToLowerInvariant() is ".json" or ".db" or ".sqlite" or ".sqlite3" or ".config" or ".ini" or ".xml").Take(201).ToArray();
+        if (entries.Length > 200) throw new IOException("Associated directory exceeds the bounded discovery limit; select a narrower directory.");
+        foreach (var path in entries)
+        {
+            var attributes = File.GetAttributes(path);
+            if (attributes.HasFlag(FileAttributes.ReparsePoint)) continue;
+            if (attributes.HasFlag(FileAttributes.Directory))
+            {
+                if (depth < 1)
+                    foreach (var child in AssociatedFiles(path, depth + 1)) yield return child;
+            }
+            else yield return path;
+        }
+    }
+
+    private static bool DatabaseExtension(string path) => Path.GetExtension(path).ToLowerInvariant() is ".db" or ".sqlite" or ".sqlite3";
+
+    private static RawData Read(string path)
+    {
+        if (!DatabaseExtension(path))
+        {
+            if (!Path.GetExtension(path).Equals(".json", StringComparison.OrdinalIgnoreCase))
+                throw new IOException("No reviewed reader supports this source. Provide SQLite or a JSON operational export.");
+            if (new FileInfo(path).Length > Normalizer.MaxBytes) throw new IOException("Export exceeds the source size limit.");
+            using var json = JsonDocument.Parse(File.ReadAllText(path));
+            if (json.RootElement.ValueKind != JsonValueKind.Object) throw new IOException("Operational export must be an object of named record arrays.");
+            var raw = new RawData();
+            foreach (var collection in json.RootElement.EnumerateObject())
+            {
+                if (collection.Value.ValueKind != JsonValueKind.Array) continue;
+                var rows = new List<Dictionary<string, string?>>();
+                foreach (var row in collection.Value.EnumerateArray())
+                {
+                    if (row.ValueKind != JsonValueKind.Object) throw new IOException("Operational export rows must be objects.");
+                    if (rows.Count >= Normalizer.MaxRows) throw new IOException("Export collection exceeds the row limit.");
+                    rows.Add(row.EnumerateObject().ToDictionary(p => p.Name,
+                        p => p.Value.ValueKind == JsonValueKind.Null ? null : p.Value.ToString(), StringComparer.OrdinalIgnoreCase));
+                }
+                raw[collection.Name] = rows;
+                raw.Schemas[collection.Name] = rows.SelectMany(r => r.Keys).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+            }
+            return Project(raw);
+        }
+        foreach (var suffix in new[] { "-wal", "-shm" })
+            if (File.Exists(path + suffix)) RejectLinks(path + suffix);
+        using var connection = new SqliteConnection(new SqliteConnectionStringBuilder
+        { DataSource = path, Mode = SqliteOpenMode.ReadOnly, Cache = SqliteCacheMode.Private, Pooling = false, DefaultTimeout = 1 }.ToString());
+        connection.Open();
+        using var guard = connection.CreateCommand();
+        guard.CommandText = "PRAGMA query_only=ON; PRAGMA trusted_schema=OFF;";
+        guard.ExecuteNonQuery();
+        using var transaction = connection.BeginTransaction(deferred: true);
+        using var schema = connection.CreateCommand();
+        schema.Transaction = transaction;
+        schema.CommandText = "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name LIMIT 101";
+        var tables = new List<string>();
+        using (var reader = schema.ExecuteReader()) while (reader.Read()) tables.Add(reader.GetString(0));
+        if (tables.Count > 100) throw new IOException("Source has too many tables for bounded discovery.");
+        var result = new RawData();
+        foreach (var table in tables)
+        {
+            using var columns = connection.CreateCommand();
+            columns.Transaction = transaction;
+            columns.CommandText = "SELECT * FROM \"" + table.Replace("\"", "\"\"") + "\" LIMIT 0";
+            using var reader = columns.ExecuteReader();
+            if (reader.FieldCount > 256) throw new IOException("Source table has too many columns.");
+            result.Schemas[table] = Enumerable.Range(0, reader.FieldCount).Select(reader.GetName).ToArray();
+        }
+        var mappings = BuildMappings(result);
+        var selected = mappings.Values.Select(m => m.Collection).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        if (selected.Contains("InventoryItems") && tables.Contains("InventoryAvailability"))
+        {
+            if (!new[] { "Id", "Name", "Quantity", "UnitsPerCover" }.All(c => result.Schemas["InventoryItems"].Contains(c, StringComparer.OrdinalIgnoreCase)) ||
+                !new[] { "ItemId", "Date", "Quantity" }.All(c => result.Schemas["InventoryAvailability"].Contains(c, StringComparer.OrdinalIgnoreCase)))
+                throw new IOException("Dated inventory requires a reviewed compatible availability schema.");
+            selected.Add("InventoryAvailability");
+        }
+        foreach (var table in tables.Where(selected.Contains))
+        {
+            using var command = connection.CreateCommand();
+            command.Transaction = transaction;
+            var fields = table == "InventoryAvailability" ? ["ItemId", "Date", "Quantity"] :
+                mappings.Values.Where(m => m.Collection == table).SelectMany(m => m.Fields.Values).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+            command.CommandText = "SELECT " + string.Join(",", fields.Select(f => "\"" + f.Replace("\"", "\"\"") + "\"")) +
+                " FROM \"" + table.Replace("\"", "\"\"") + "\" LIMIT 10001";
+            using var reader = command.ExecuteReader();
+            if (reader.FieldCount > 256) throw new IOException("Source table has too many columns.");
+            var names = Enumerable.Range(0, reader.FieldCount).Select(reader.GetName).ToArray();
+            result.Schemas[table] = names;
+            var rows = new List<Dictionary<string, string?>>();
+            while (reader.Read())
+            {
+                if (rows.Count >= Normalizer.MaxRows) throw new IOException("Source collection exceeds the complete-snapshot row limit.");
+                var row = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
+                for (var index = 0; index < names.Length; index++)
+                    row[names[index]] = reader.IsDBNull(index) ? null : Convert.ToString(reader.GetValue(index), CultureInfo.InvariantCulture);
+                rows.Add(row);
+            }
+            result[table] = rows;
+        }
+        if (result.TryGetValue("InventoryAvailability", out var availability) && availability.Count > 0 &&
+            result.TryGetValue("InventoryItems", out var inventory))
+        {
+            result["InventoryItems"] = availability.Select(a =>
+            {
+                var matches = inventory.Where(i => i["Id"] == a["ItemId"]).ToArray();
+                if (matches.Length != 1) throw new IOException("Dated inventory references a missing or ambiguous ingredient.");
+                var item = matches[0];
+                return new Dictionary<string, string?>(item, StringComparer.OrdinalIgnoreCase)
+                { ["Id"] = item["Id"] + ":" + a["Date"], ["Date"] = a["Date"], ["Quantity"] = a["Quantity"] };
+            }).ToList();
+            result.Schemas["InventoryItems"] = ["Id", "Name", "Quantity", "UnitsPerCover", "Date"];
+        }
+        result.Remove("InventoryAvailability");
+        transaction.Commit();
+        return Project(result);
+    }
+
+    private static RawData Project(RawData data)
+    {
+        var result = new RawData();
+        foreach (var mapping in BuildMappings(data).Values)
+        {
+            var fields = mapping.Fields.Values.ToHashSet(StringComparer.OrdinalIgnoreCase);
+            result[mapping.Collection] = data.GetValueOrDefault(mapping.Collection, []).Select(row =>
+                row.Where(p => fields.Contains(p.Key)).ToDictionary(p => p.Key, p => p.Value, StringComparer.OrdinalIgnoreCase)).ToList();
+            result.Schemas[mapping.Collection] = data.Schemas[mapping.Collection];
+        }
+        if (JsonSerializer.SerializeToUtf8Bytes(result).Length > Normalizer.MaxBytes) throw new IOException("Complete mapped snapshot exceeds the size limit.");
+        return result;
+    }
+    private static Dictionary<string, EntityMapping> BuildMappings(RawData data)
+    {
+        var mappings = RestaurantMappingSuggestions.Suggest(data.Schemas).ToDictionary(p => p.Key, p => p.Value, StringComparer.OrdinalIgnoreCase);
+        void Optional(string group, string field, string column)
+        {
+            if (mappings.TryGetValue(group, out var mapping) && data.Schemas[mapping.Collection].Contains(column, StringComparer.OrdinalIgnoreCase))
+                mapping.Fields[field] = column;
+        }
+        Optional("reservations", "endsAt", "EndsAt");
+        Optional("staffShifts", "employee", "Employee");
+        Optional("inventory", "date", "Date");
+        if (data.Schemas.TryGetValue("StaffRequests", out var fields))
+        {
+            var names = new[] { "Id", "Employee", "Kind", "Status", "StartsAt", "EndsAt", "ShiftId", "ProposedStart", "ProposedEnd" };
+            if (names.All(n => fields.Contains(n, StringComparer.OrdinalIgnoreCase)))
+                mappings["staffRequests"] = new() { Collection = "StaffRequests",
+                    Fields = names.ToDictionary(n => char.ToLowerInvariant(n[0]) + n[1..], n => n) };
+        }
+        return mappings;
+    }
+}

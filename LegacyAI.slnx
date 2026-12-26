@@ -1,0 +1,27 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/LegacyAI.AdapterFramework/LegacyAI.AdapterFramework.csproj" />
+    <Project Path="src/LegacyAI.Adapters.File/LegacyAI.Adapters.File.csproj" />
+    <Project Path="src/LegacyAI.Adapters.Http/LegacyAI.Adapters.Http.csproj" />
+    <Project Path="src/LegacyAI.Adapters.SQLite/LegacyAI.Adapters.SQLite.csproj" />
+    <Project Path="src/LegacyAI.BusinessRules/LegacyAI.BusinessRules.csproj" />
+    <Project Path="src/LegacyAI.Contracts/LegacyAI.Contracts.csproj" />
+    <Project Path="src/LegacyAI.Inference/LegacyAI.Inference.csproj" />
+    <Project Path="src/LegacyAI.Service/LegacyAI.Service.csproj" />
+    <Project Path="src/LegacyAI.SnapshotPublisher/LegacyAI.SnapshotPublisher.csproj" />
+  </Folder>
+  <Folder Name="/src/LegacyAI.Adapters.File/" />
+  <Folder Name="/src/LegacyAI.Adapters.File/Checks/">
+    <Project Path="src/LegacyAI.Adapters.File/Checks/LegacyAI.AdapterChecks.csproj" />
+  </Folder>
+  <Folder Name="/tests/" />
+  <Folder Name="/tests/integration/">
+    <Project Path="tests/integration/LegacyAI.IntegrationTests.csproj" />
+  </Folder>
+  <Folder Name="/tests/resilience/">
+    <Project Path="tests/resilience/LegacyAI.ResilienceTests.csproj" />
+  </Folder>
+  <Folder Name="/tests/unit/">
+    <Project Path="tests/unit/LegacyAI.UnitTests.csproj" />
+  </Folder>
+</Solution>

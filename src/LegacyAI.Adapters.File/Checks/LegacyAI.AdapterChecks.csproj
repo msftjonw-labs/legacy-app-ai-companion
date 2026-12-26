@@ -1,0 +1,7 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup><OutputType>Exe</OutputType></PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\LegacyAI.Adapters.File.csproj" />
+    <ProjectReference Include="..\..\LegacyAI.Adapters.Http\LegacyAI.Adapters.Http.csproj" />
+  </ItemGroup>
+</Project>
