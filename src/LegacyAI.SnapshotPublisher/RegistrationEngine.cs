@@ -35,18 +35,54 @@ public sealed class RegistrationEngine
         lock (gate) return registrations.GetValueOrDefault(id) ?? throw new KeyNotFoundException("Registration not found.");
     }
 
-    public AppRegistration Create(string input)
+    public void Remove(string id)
+    {
+        lock (gate)
+        {
+            var remaining = new Dictionary<string, AppRegistration>(registrations);
+            if (!remaining.Remove(id)) throw new KeyNotFoundException("Registration not found.");
+            Persist(remaining);
+            registrations.Remove(id);
+        }
+    }
+
+    public void RemoveAll()
+    {
+        lock (gate)
+        {
+            Persist(new Dictionary<string, AppRegistration>());
+            registrations.Clear();
+        }
+    }
+
+    public AppRegistration Create(string input, string? sourcePath = null, bool discover = false)
     {
         var full = SafePath(input);
         var scope = Path.GetExtension(full).Equals(".exe", StringComparison.OrdinalIgnoreCase)
             ? Path.GetDirectoryName(full)! : full;
+        var source = sourcePath is null ? null : SafePath(sourcePath);
+        if (source is not null && !DatabaseExtension(source) && !Path.GetExtension(source).Equals(".json", StringComparison.OrdinalIgnoreCase))
+            throw new ArgumentException("Provide a SQLite database or JSON operational export path.");
+        var directoryPermission = new RegistrationPermission(scope, "directory",
+            "Read application metadata and associated configuration, at most two directory levels. No application files will be modified.");
         var registration = new AppRegistration
         {
             Id = Guid.NewGuid().ToString("N"), InputPath = full,
-            Permission = new(scope, "directory", "Read application metadata and associated configuration, at most two directory levels. No application files will be modified."),
-            Message = "Authorize scoped discovery to continue."
+            SourcePath = source, Permission = directoryPermission,
+            RequestedScopes = source is null ? [] : [directoryPermission, new(source, "file",
+                "Read this operational source and, for SQLite, its existing WAL/SHM sidecars. Permission does not authorize database writes.")],
+            Message = source is null ? "Authorize scoped discovery to continue." : "Approve the application directory and supplied data source together to continue."
         };
-        lock (gate) { Save(registration); return registration; }
+        if (discover)
+            registration = registration with { DiscoveryOnlyScope = true, GrantedScopes = [directoryPermission],
+                Permission = null, RequestedScopes = [] };
+        lock (gate)
+        {
+            EnsureUnique(full);
+            registration = Log(registration, "Start", "Application path supplied: " + full);
+            return discover ? Discover(Log(registration, "Discovery consent",
+                "Start permitted bounded application metadata/configuration discovery only; operational data requires separate approval.")) : Save(registration);
+        }
     }
 
     public AppRegistration Authorize(string id)
@@ -56,15 +92,18 @@ public sealed class RegistrationEngine
             var registration = Get(id);
             var permission = registration.Permission ?? throw new ArgumentException("No permission is pending.");
             var granted = registration.GrantedScopes.ToList();
-            if (!granted.Any(p => p.Path.Equals(permission.Path, StringComparison.OrdinalIgnoreCase) && p.Kind == permission.Kind))
-                granted.Add(permission with { RequiresWindowsAccess = false });
-            return Discover(registration with { GrantedScopes = granted, Permission = null });
+            var requested = registration.RequestedScopes.Count > 0 ? registration.RequestedScopes : [permission];
+            foreach (var scope in requested)
+                if (!granted.Any(p => p.Path.Equals(scope.Path, StringComparison.OrdinalIgnoreCase) && p.Kind == scope.Kind))
+                    granted.Add(scope with { RequiresWindowsAccess = false });
+            return Discover(Log(registration with { GrantedScopes = granted, Permission = null, RequestedScopes = [] },
+                "Authorization", "Read-only scopes approved: " + string.Join("; ", requested.Select(p => $"{p.Kind}: {p.Path}"))));
         }
     }
 
     public AppRegistration Resume(string id)
     {
-        lock (gate) return Discover(Get(id));
+        lock (gate) return Discover(Log(Get(id), "Validate", "Discovery and source validation requested."));
     }
 
     public AppRegistration SelectSource(string id, string path)
@@ -73,7 +112,8 @@ public sealed class RegistrationEngine
         {
             var registration = Get(id);
             var source = SafePath(path);
-            return Discover(registration with { SourcePath = source, Permission = null, Source = null, Connector = null, LastReadAt = null });
+            return Discover(Log(registration with { SourcePath = source, Permission = null, RequestedScopes = [], Source = null, Connector = null, LastReadAt = null },
+                "Source selection", "Alternative source supplied: " + source));
         }
     }
     public AppRegistration SelectApplication(string id, string path)
@@ -84,10 +124,11 @@ public sealed class RegistrationEngine
             var executable = SafePath(path);
             if (!Path.GetExtension(executable).Equals(".exe", StringComparison.OrdinalIgnoreCase))
                 throw new ArgumentException("Select a Windows application executable.");
+            EnsureUnique(executable, id);
             var scopes = registration.GrantedScopes.Where(p => p.Kind == "directory" &&
                 (executable.StartsWith(p.Path.TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase))).ToList();
             return Discover(registration with { InputPath = executable, Executable = null, SourcePath = null,
-                Source = null, Connector = null, Permission = null, LastReadAt = null, GrantedScopes = scopes, Candidates = [] });
+                Source = null, Connector = null, Permission = null, RequestedScopes = [], DiscoveryFiles = [], LastReadAt = null, GrantedScopes = scopes, Candidates = [] });
         }
     }
 
@@ -114,12 +155,16 @@ public sealed class RegistrationEngine
             if (executable is null && executables.Length == 1) executable = executables[0];
             if (executable is null)
                 return Save(registration with { Status = "NeedsInput", Message = "Select one application executable; the directory did not identify one unambiguous application." });
+            EnsureUnique(executable, registration.Id);
             RejectLinks(executable);
+            registration = registration with { DiscoveryFiles = registration.DiscoveryFiles.Append(executable)
+                .Distinct(StringComparer.OrdinalIgnoreCase).ToList() };
             var metadata = FileVersionInfo.GetVersionInfo(executable);
             registration = registration with { Executable = executable, DisplayName =
                 Path.GetFileName(executable).Equals("RestaurantLegacyApp.exe", StringComparison.OrdinalIgnoreCase) ? "Restaurant Back Office" :
                 string.IsNullOrWhiteSpace(metadata.ProductName) || metadata.ProductName.Contains(".NET", StringComparison.OrdinalIgnoreCase)
                     ? Path.GetFileNameWithoutExtension(executable) : metadata.ProductName };
+            registration = Log(registration, "Discovery", "Application identified: " + executable);
             accessPath = root;
             accessKind = "directory";
             var candidates = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -127,8 +172,15 @@ public sealed class RegistrationEngine
             foreach (var path in AssociatedFiles(root, 0))
             {
                 if (DatabaseExtension(path)) candidates.Add(path);
-                if (Path.GetExtension(path).Equals(".json", StringComparison.OrdinalIgnoreCase) && new FileInfo(path).Length <= 65536)
+                var json = Path.GetExtension(path).Equals(".json", StringComparison.OrdinalIgnoreCase);
+                var configuration = !registration.DiscoveryOnlyScope || IsDiscoveryConfiguration(path);
+                if (registration.DiscoveryOnlyScope && json && !configuration &&
+                    !path.EndsWith(".deps.json", StringComparison.OrdinalIgnoreCase) &&
+                    !path.EndsWith(".runtimeconfig.json", StringComparison.OrdinalIgnoreCase)) candidates.Add(path);
+                if (json && configuration && new FileInfo(path).Length <= 65536)
                 {
+                    registration = registration with { DiscoveryFiles = registration.DiscoveryFiles.Append(path)
+                        .Distinct(StringComparer.OrdinalIgnoreCase).ToList() };
                     using var config = JsonDocument.Parse(File.ReadAllText(path));
                     if (config.RootElement.ValueKind != JsonValueKind.Object) continue;
                     foreach (var property in config.RootElement.EnumerateObject())
@@ -151,11 +203,15 @@ public sealed class RegistrationEngine
             accessPath = sourcePath;
             accessKind = "file";
             registration = registration with { SourcePath = sourcePath };
-            if (!Allowed(sourcePath, registration))
+            registration = Log(registration, "Discovery", "Operational source identified: " + sourcePath);
+            var dataScopes = DataScopes(sourcePath);
+            if (!DataAllowed(sourcePath, registration))
                 return Save(registration with { Status = "AwaitingAuthorization", Permission = new(sourcePath, "file",
                     "Read this operational source and, for SQLite, its existing WAL/SHM sidecars. Permission does not authorize database writes."),
+                    RequestedScopes = registration.DiscoveryOnlyScope ? dataScopes : registration.RequestedScopes,
                     Message = "Application identified; its referenced data source needs your authorization." });
             RejectLinks(sourcePath);
+            registration = Log(registration, "Read", "Reading authorized source and validating reviewed mappings.");
             var data = Read(sourcePath);
             var mappings = BuildMappings(data);
             if (!mappings.ContainsKey("reservations"))
@@ -168,7 +224,7 @@ public sealed class RegistrationEngine
             var normalized = Normalizer.Normalize(source, "host-bridge", data, null);
             _ = new RestaurantRules().Evaluate(normalized.Snapshot,
                 RestaurantRules.WeekOf(DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeBySystemTimeZoneId(DateTimeOffset.UtcNow, source.TimeZone).DateTime)), source.TimeZone, source.Rules);
-            return Save(registration with { Status = "Ready", Permission = null, Source = source,
+            return Save(registration with { Status = "Ready", Permission = null, RequestedScopes = [], Source = source,
                 LastReadAt = DateTimeOffset.UtcNow,
                 Connector = "reviewed-read-only-" + (DatabaseExtension(sourcePath) ? "sqlite" : "json"),
                 Message = "Reviewed connector template assembled; mapped source records validated. Ready for analysis; unmapped entities remain explicitly unobserved." });
@@ -178,6 +234,7 @@ public sealed class RegistrationEngine
             Trace.TraceWarning("Registration awaits Windows access: {0}", exception.GetType().Name);
             return Save(registration with { Status = "AwaitingAuthorization", Permission = new(accessPath, accessKind,
                 "Windows denied read access. Grant the bridge identity access through supported Windows permissions, then Resume. Web consent alone cannot override Windows ACLs.", true),
+                RequestedScopes = [],
                 Message = "Progress saved; waiting for Windows authorization." });
         }
         catch (SqliteException exception) when (exception.SqliteErrorCode is 3 or 8 or 23 ||
@@ -186,6 +243,7 @@ public sealed class RegistrationEngine
             Trace.TraceWarning("Registration awaits SQLite source access: {0}", exception.SqliteErrorCode);
             return Save(registration with { Status = "AwaitingAuthorization", Permission = new(accessPath, "file",
                 "Arrange supported read access to the database and existing WAL/SHM state, then Resume. If safe read-only access is unavailable, select a vendor export instead; never grant the service source writes.", true),
+                RequestedScopes = [],
                 Message = "Progress saved; SQLite source authorization requires attention." });
         }
         catch (Exception exception) when (exception is IOException or JsonException or SqliteException or AdapterException or ArgumentException)
@@ -200,14 +258,14 @@ public sealed class RegistrationEngine
         lock (gate)
         {
             var registration = Get(id);
-            if (registration.Status != "Ready" || registration.SourcePath is null || !Allowed(registration.SourcePath, registration))
+            if (registration.Status != "Ready" || registration.SourcePath is null || !DataAllowed(registration.SourcePath, registration))
                 throw new InvalidOperationException("Registration is not ready or source access is not authorized.");
             try
             {
                 RejectLinks(registration.SourcePath);
                 var data = Read(registration.SourcePath);
                 _ = Normalizer.Normalize(registration.Source!, "host-bridge", data, null);
-                Save(registration with { LastReadAt = DateTimeOffset.UtcNow });
+                Save(Log(registration with { LastReadAt = DateTimeOffset.UtcNow }, "Read", "Authorized source snapshot read and normalized."));
                 return data;
             }
             catch (UnauthorizedAccessException exception)
@@ -229,11 +287,35 @@ public sealed class RegistrationEngine
     private AppRegistration Save(AppRegistration registration)
     {
         registration = registration with { UpdatedAt = DateTimeOffset.UtcNow };
+        registration = Log(registration, registration.Status, registration.Message);
         registrations[registration.Id] = registration;
-        var temporary = file + ".tmp";
-        File.WriteAllText(temporary, JsonSerializer.Serialize(registrations, Json));
-        File.Move(temporary, file, true);
+        Persist(registrations);
         return registration;
+    }
+
+    private void Persist(IReadOnlyDictionary<string, AppRegistration> state)
+    {
+        var temporary = file + ".tmp";
+        File.WriteAllText(temporary, JsonSerializer.Serialize(state, Json));
+        File.Move(temporary, file, true);
+    }
+
+    private static AppRegistration Log(AppRegistration registration, string operation, string message) =>
+        registration with { Logs = registration.Logs.Append(new(DateTimeOffset.UtcNow, operation, message)).TakeLast(100).ToList() };
+
+    private void EnsureUnique(string path, string? id = null)
+    {
+        var executable = Path.GetExtension(path).Equals(".exe", StringComparison.OrdinalIgnoreCase);
+        var duplicate = registrations.Values.FirstOrDefault(r => r.Id != id &&
+            (path.Equals(r.InputPath, StringComparison.OrdinalIgnoreCase) ||
+             path.Equals(r.Executable, StringComparison.OrdinalIgnoreCase) ||
+             executable && !Path.GetExtension(r.InputPath).Equals(".exe", StringComparison.OrdinalIgnoreCase) &&
+                 Path.GetDirectoryName(path)!.Equals(r.InputPath, StringComparison.OrdinalIgnoreCase) &&
+                 (r.Executable is null || path.Equals(r.Executable, StringComparison.OrdinalIgnoreCase)) ||
+             !executable && (r.Executable is not null || Path.GetExtension(r.InputPath).Equals(".exe", StringComparison.OrdinalIgnoreCase)) &&
+                 path.Equals(Path.GetDirectoryName(r.Executable ?? r.InputPath), StringComparison.OrdinalIgnoreCase)));
+        if (duplicate is not null)
+            throw new ArgumentException($"This application is already registered ({duplicate.DisplayName ?? duplicate.InputPath}). Use Validate or Refresh for the existing registration.");
     }
 
     private static string SafePath(string value)
@@ -251,6 +333,26 @@ public sealed class RegistrationEngine
         registration.GrantedScopes.Any(p => p.Path.Equals(path, StringComparison.OrdinalIgnoreCase) ||
             p.Kind == "directory" && path.StartsWith(p.Path.TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase) &&
                 Path.GetRelativePath(p.Path, path).Split('\\').Length <= 2);
+
+    private static bool DataAllowed(string path, AppRegistration registration) =>
+        registration.DiscoveryOnlyScope
+            ? DataScopes(path).All(scope => registration.GrantedScopes.Any(granted =>
+                granted.Kind == "file" && granted.Path.Equals(scope.Path, StringComparison.OrdinalIgnoreCase)))
+            : Allowed(path, registration);
+
+    private static List<RegistrationPermission> DataScopes(string path)
+    {
+        var scopes = new List<RegistrationPermission> { new(path, "file", "Read operational records using the reviewed connector. No source writes.") };
+        if (DatabaseExtension(path))
+            foreach (var suffix in new[] { "-wal", "-shm" })
+                scopes.Add(new(path + suffix, "file", "Read this SQLite sidecar if present, including if the application creates it later. No source writes."));
+        return scopes;
+    }
+
+    private static bool IsDiscoveryConfiguration(string path) =>
+        Path.GetFileName(path).Equals("restaurant-data.json", StringComparison.OrdinalIgnoreCase) ||
+        Path.GetFileName(path).Equals("source.json", StringComparison.OrdinalIgnoreCase) ||
+        Path.GetFileName(path).EndsWith(".config.json", StringComparison.OrdinalIgnoreCase);
 
     private static void RejectLinks(string path)
     {

@@ -68,6 +68,16 @@ public static class IntegratedApplication
         app.MapGet("/api/registrations", (RegistrationClient registry, CancellationToken token) => registry.GetAsync<AppRegistration[]>("registrations", token));
         app.MapPost("/api/registrations", (RegistrationPath request, RegistrationClient registry, CancellationToken token) =>
             registry.PostAsync("registrations", request, token));
+        app.MapDelete("/api/registrations", async (RegistrationClient registry, CancellationToken token) =>
+        {
+            await registry.DeleteAsync("registrations", token);
+            return Results.NoContent();
+        });
+        app.MapDelete("/api/registrations/{id}", async (string id, RegistrationClient registry, CancellationToken token) =>
+        {
+            await registry.DeleteAsync("registrations/" + RegistrationId(id), token);
+            return Results.NoContent();
+        });
         app.MapPost("/api/registrations/{id}/authorize", (string id, RegistrationClient registry, CancellationToken token) =>
             registry.PostAsync("registrations/" + RegistrationId(id) + "/authorize", null, token));
         app.MapPost("/api/registrations/{id}/resume", (string id, RegistrationClient registry, CancellationToken token) =>
@@ -160,7 +170,7 @@ public static class IntegratedApplication
     }
 }
 
-public sealed record RegistrationPath(string Path);
+public sealed record RegistrationPath(string Path, string? SourcePath = null, bool Discover = false);
 public sealed record AnalysisRequest(int Version, string ApplicationId, string Date, string? RegistrationId = null,
     string? EndDate = null, string? Query = null);
 public sealed record ManagementAlert(string Id, string Code, string Severity, DateTimeOffset StartsAt, string Message, string Evidence);

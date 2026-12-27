@@ -197,10 +197,17 @@ try
                 var companion = await anonymous.GetStringAsync("/companion/index.html");
                 Check(companion.Contains("<h2>Ask a question</h2>") && companion.Contains("Registered application") &&
                     companion.Contains("Ask your question") && companion.Contains(">Submit</button>") && companion.Contains("<div id=\"answer\" hidden><h3>Answer</h3>") &&
-                    companion.Contains("<h2>Application registration</h2>") && companion.Contains("id=\"registrations\" hidden") &&
+                    companion.Contains("<h2>App registration</h2>") && companion.Contains("id=\"registrations\" hidden") &&
+                    companion.Contains(">Logs</button>") && companion.Contains("id=\"registration-logs\" hidden") &&
                     companion.Contains(">Start</button>") && companion.Contains(">Validate</button>") && companion.Contains(">Refresh</button>") &&
+                    companion.Contains("id=\"remove-dialog\"") && companion.Contains("id=\"remove-target\" required") &&
+                    companion.Contains("<dialog id=\"approval-dialog\" aria-labelledby=\"approval-title\">") &&
+                    companion.Contains("id=\"approval-scopes\"") && companion.Contains("id=\"approval-error\" role=\"alert\"") &&
+                    companion.Contains("id=\"approval-close\" type=\"button\">Not now</button>") &&
+                    !companion.Contains("id=\"source-path\"") && companion.Contains("Clicking Start permits read-only metadata") &&
                     companion.IndexOf(">Start</button>", StringComparison.Ordinal) < companion.IndexOf(">Validate</button>", StringComparison.Ordinal) &&
-                    companion.IndexOf(">Validate</button>", StringComparison.Ordinal) < companion.IndexOf(">Refresh</button>", StringComparison.Ordinal) &&
+                    companion.IndexOf(">Validate</button>", StringComparison.Ordinal) < companion.IndexOf("id=\"remove\"", StringComparison.Ordinal) &&
+                    companion.IndexOf("id=\"application\"", StringComparison.Ordinal) < companion.IndexOf("id=\"refresh\"", StringComparison.Ordinal) &&
                     companion.Contains("title=\"Create a registration") && companion.Contains("title=\"Retry discovery") && companion.Contains("title=\"Reload saved registrations"),
                     "Companion should serve the simplified general operation-analysis interface.");
                 Check(!companion.Contains("Local service") && !companion.Contains("id=\"key\"") && !companion.Contains("type=\"date\"") &&
@@ -219,6 +226,15 @@ try
                 using var crossSite = new HttpRequestMessage(HttpMethod.Get, "/api/registrations");
                 crossSite.Headers.Add("Sec-Fetch-Site", "cross-site");
                 Check((await anonymous.SendAsync(crossSite)).StatusCode == HttpStatusCode.Forbidden, "Cross-site fetches must be rejected even without Origin.");
+                foreach (var route in new[] { "/api/registrations", "/api/registrations/083e4eead7a642c18be0573e6391227b" })
+                {
+                    using var foreignDelete = new HttpRequestMessage(HttpMethod.Delete, route);
+                    foreignDelete.Headers.Add("Origin", "https://example.com");
+                    Check((await anonymous.SendAsync(foreignDelete)).StatusCode == HttpStatusCode.Forbidden,
+                        "Cross-origin requests must not remove one or all registrations.");
+                }
+                using var invalidDelete = await anonymous.DeleteAsync("/api/registrations/not-a-registration-id");
+                Check(invalidDelete.StatusCode == HttpStatusCode.BadRequest, "Removal rejects malformed IDs before contacting the bridge.");
             }
             finally { await local.StopAsync(); }
         }

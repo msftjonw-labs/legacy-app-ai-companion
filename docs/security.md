@@ -4,7 +4,7 @@ This is a single-host proof of concept, not a hardened multi-tenant product. The
 
 ## Registration and access
 
-- Executable/install path input grants no authority. The service requests exact installation/source scopes; jobs preserve progress while awaiting consent or supported Windows authorization.
+- Path input alone grants no authority. The webpage explicitly states that Start permits bounded read-only metadata and supported configuration discovery within the app directory. Operational reads require Authorize all for the exact listed source and SQLite sidecar paths, even inside that directory. Closing the popup grants no operational access. API clients must explicitly request discovery (`discover: true`); the default retains staged consent.
 - The optional host bridge performs authorized file access because the container cannot inspect arbitrary host paths. It never elevates or changes Windows ACLs. Web consent cannot override OS/database protection.
 - Discovery is bounded to two associated directory levels and supported configuration references. Ambiguity needs selection; unsupported formats need a vendor export or reviewed connector.
 - Read-only SQLite extraction uses private cache, no pooling, `query_only` and `trusted_schema=OFF`; only reviewed mapped collections/columns are exported. Existing SQLite journal access may be required. Never grant source writes to make extraction succeed.

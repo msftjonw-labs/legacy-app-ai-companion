@@ -41,7 +41,19 @@ public static class HostBridge
         app.MapGet("/health", () => new { status = "ready", component = "authorized-host-bridge" });
         app.MapGet("/registrations", (RegistrationEngine engine) => engine.List());
         app.MapGet("/registrations/{id}", (string id, RegistrationEngine engine) => engine.Get(id));
-        app.MapPost("/registrations", (PathRequest request, RegistrationEngine engine) => engine.Create(request.Path));
+        app.MapPost("/registrations", (PathRequest request, RegistrationEngine engine) => engine.Create(request.Path, request.SourcePath, request.Discover));
+        app.MapDelete("/registrations", (RegistrationEngine engine) =>
+        {
+            engine.RemoveAll();
+            app.Logger.LogInformation("All application registrations removed. External applications and data are unchanged.");
+            return Results.NoContent();
+        });
+        app.MapDelete("/registrations/{id}", (string id, RegistrationEngine engine) =>
+        {
+            engine.Remove(id);
+            app.Logger.LogInformation("Application registration {Id} removed. External applications and data are unchanged.", id);
+            return Results.NoContent();
+        });
         app.MapPost("/registrations/{id}/authorize", (string id, RegistrationEngine engine) => engine.Authorize(id));
         app.MapPost("/registrations/{id}/resume", (string id, RegistrationEngine engine) => engine.Resume(id));
         app.MapPost("/registrations/{id}/source", (string id, PathRequest request, RegistrationEngine engine) => engine.SelectSource(id, request.Path));
@@ -57,5 +69,5 @@ public static class HostBridge
             Environment.GetEnvironmentVariable("LEGACYAI_DATA_KEY") ?? throw new InvalidOperationException("Bridge key is required."));
         await app.RunAsync();
     }
-    public sealed record PathRequest(string Path);
+    public sealed record PathRequest(string Path, string? SourcePath = null, bool Discover = false);
 }

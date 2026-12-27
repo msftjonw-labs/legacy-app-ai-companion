@@ -35,6 +35,11 @@ public sealed class RegistrationClient : IDisposable
         await CheckAsync(response, token);
         return await response.Content.ReadFromJsonAsync<AppRegistration>(token) ?? throw new InvalidDataException("Empty registration response.");
     }
+    public async Task DeleteAsync(string route, CancellationToken token)
+    {
+        using var response = await client.DeleteAsync(route, token);
+        await CheckAsync(response, token);
+    }
     public async Task<SourceDefinition> SourceAsync(string id, CancellationToken token)
     {
         if (!Guid.TryParseExact(id, "N", out _)) throw new ArgumentException("Select a valid registration.");
