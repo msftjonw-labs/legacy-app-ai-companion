@@ -60,7 +60,8 @@ contract and uses successful ingestion time. Poll interval defaults to five seco
 Integrated ARM64 mode uses authenticated snapshots from an optional scoped host bridge.
 Registration validates actual records; explicit analysis reads current data. Readiness
 polling does not extract operational data. Discovery follows approved associated paths
-and assembles reviewed SQLite/JSON templates; unmapped tables/columns are not exported.
+and SQL Server database scopes and assembles reviewed SQLite/SQL Server/JSON
+templates; unmapped tables/columns are not exported.
 The adapter/model and host bridge are started/stopped together. Earlier companion modes
 retain background polling.
 
@@ -84,6 +85,61 @@ the sidecars, extraction fails with the snapshot-publisher alternative; do not g
 the container source write access. Enforce a read-only mount/ACL, including sidecars.
 Read transactions are short and bounded, but rollback-journal writers can still
 briefly contend with readers. Discovery supports 100 tables/256 columns each.
+
+## SQL Server
+
+Executable-only registration discovers named SQL Server connection strings from
+the executable's `.config` file (`configuration/connectionStrings/add`) or the
+`ConnectionStrings` object in `appsettings.json`, `source.json`, `restaurant-data.json`, and
+`*.config.json`. Configuration reads are bounded to 64 KiB and two directory
+levels; XML DTDs/external entities are prohibited. No server connection, schema
+discovery, or operational read occurs until **Authorize all** approves the exact
+server/database shown in the popup. Multiple sources require correction rather
+than a guessed selection.
+
+An example local configuration for Windows authentication is:
+
+```json
+{
+  "ConnectionStrings": {
+    "Operations": "Server=YOUR_SERVER;Database=YOUR_DATABASE;Integrated Security=true"
+  }
+}
+```
+
+SQL login authentication instead uses the application's locally declared
+`User ID` and `Password`. The bridge uses its own Windows identity for integrated
+authentication. Credentials are read from the existing protected host
+configuration, never copied into registration JSON, logs, browser responses,
+model input, or image layers. Protect configuration with Windows ACLs and exclude
+it from Git. Encrypted/protected connection-string sections and other authentication
+methods are not decrypted or bypassed.
+
+The database must already permit `SNAPSHOT` isolation and provide a trusted TLS
+certificate. Use a dedicated principal with SELECT-only access to reviewed
+tables/views; never grant administrator, DDL, or data-write permissions to make
+reads succeed. `ApplicationIntent=ReadOnly` is a routing hint, **not** a substitute
+for database permissions. The companion issues only metadata SELECTs and bounded,
+schema-verified SELECTs, and never changes database settings or permissions.
+
+Collections are schema-qualified, for example `dbo.Reservations`. Existing
+reviewed restaurant mappings and rules are reused; a database connector alone
+does not establish another application's domain semantics. Joins, such as dated
+inventory availability, need a reviewed flattened view; arbitrary SQL is not
+generated. One snapshot
+transaction reconciles mapped records and deletions, with at most 100 visible
+tables/views, 256 columns per collection, 10,000 rows per mapped collection, a
+16 MiB mapped payload, five-second command timeouts, and a 20-second extraction
+budget. Offset-less timestamps use the configured timezone; ambiguous/invalid
+local timestamps fail rather than guess. Use `datetimeoffset` where possible.
+
+Attached database files, user instances, failover partners, schema/table names
+containing dots, and cross-database queries are unsupported. Changed connection
+targets or authentication modes fail before connecting and require validation and approval of any new
+database scope. Scopes preserve case to distinguish databases on case-sensitive
+servers. Source failures mark prior observations stale. SQL Server is
+currently connected through the registration host bridge, not the separate
+dashboard source-management API.
 
 ## Files
 

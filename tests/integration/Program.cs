@@ -387,4 +387,5 @@ await suite.Run("Malformed registered JSON marks prior observations stale and re
     File.WriteAllText(export, content);
     Check(engine.Resume(registration.Id).Status == "Ready" && engine.Snapshot(registration.Id)["Reservations"].Count == 1, "Repair resumes the same registration.");
 });
+await SqlServerChecks.Run(suite, directory.Path);
 return suite.Finish();

@@ -1,6 +1,6 @@
 # Windows deployment
 
-Follow the six-section [README](../README.md). Current mode uses an independent desktop, an optional authorized host-access bridge, and one ARM64 Server Core container containing the companion webpage, registration/analysis API, HTTP adapter, rules and baked Foundry Phi CPU.
+Follow the [README](../README.md). Current mode uses an independent desktop, an optional authorized host-access bridge, and one ARM64 Server Core container containing the companion webpage, registration/analysis API, HTTP adapter, rules and baked Foundry Phi CPU.
 
 Validated platform: Windows ARM64 build 26300, local ARM64 Windows-capable Moby, Hyper-V, `servercore:ltsc2025-arm64`, Foundry SDK 2.5.0 and `Phi-4-mini-instruct-generic-cpu:5`. This does not establish support on every Windows system or standard Docker Desktop.
 

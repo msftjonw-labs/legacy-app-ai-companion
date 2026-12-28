@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Text.Json;
 using LegacyAI.AdapterFramework;
+using LegacyAI.Adapters.SqlServer;
 using LegacyAI.BusinessRules;
 using LegacyAI.Contracts;
 using Microsoft.Data.Sqlite;
@@ -13,10 +14,12 @@ public sealed class RegistrationEngine
     private readonly string file;
     private readonly object gate = new();
     private readonly Dictionary<string, AppRegistration> registrations;
+    private readonly Func<SourceAuthorization, SqlServerAdapter> sqlServerFactory;
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { WriteIndented = true };
 
-    public RegistrationEngine(string state)
+    public RegistrationEngine(string state, Func<SourceAuthorization, SqlServerAdapter>? sqlServerFactory = null)
     {
+        this.sqlServerFactory = sqlServerFactory ?? (authorization => new SqlServerAdapter(authorization));
         Directory.CreateDirectory(state);
         file = Path.Combine(state, "registrations.json");
         registrations = File.Exists(file)
@@ -94,7 +97,8 @@ public sealed class RegistrationEngine
             var granted = registration.GrantedScopes.ToList();
             var requested = registration.RequestedScopes.Count > 0 ? registration.RequestedScopes : [permission];
             foreach (var scope in requested)
-                if (!granted.Any(p => p.Path.Equals(scope.Path, StringComparison.OrdinalIgnoreCase) && p.Kind == scope.Kind))
+                if (!granted.Any(p => p.Kind == scope.Kind && p.Path.Equals(scope.Path,
+                    scope.Kind == "database" ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase)))
                     granted.Add(scope with { RequiresWindowsAccess = false });
             return Discover(Log(registration with { GrantedScopes = granted, Permission = null, RequestedScopes = [] },
                 "Authorization", "Read-only scopes approved: " + string.Join("; ", requested.Select(p => $"{p.Kind}: {p.Path}"))));
@@ -112,7 +116,7 @@ public sealed class RegistrationEngine
         {
             var registration = Get(id);
             var source = SafePath(path);
-            return Discover(Log(registration with { SourcePath = source, Permission = null, RequestedScopes = [], Source = null, Connector = null, LastReadAt = null },
+            return Discover(Log(registration with { SourcePath = source, SqlServer = null, Permission = null, RequestedScopes = [], Source = null, Connector = null, LastReadAt = null },
                 "Source selection", "Alternative source supplied: " + source));
         }
     }
@@ -128,7 +132,7 @@ public sealed class RegistrationEngine
             var scopes = registration.GrantedScopes.Where(p => p.Kind == "directory" &&
                 (executable.StartsWith(p.Path.TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase))).ToList();
             return Discover(registration with { InputPath = executable, Executable = null, SourcePath = null,
-                Source = null, Connector = null, Permission = null, RequestedScopes = [], DiscoveryFiles = [], LastReadAt = null, GrantedScopes = scopes, Candidates = [] });
+                Source = null, SqlServer = null, Connector = null, Permission = null, RequestedScopes = [], DiscoveryFiles = [], LastReadAt = null, GrantedScopes = scopes, Candidates = [] });
         }
     }
 
@@ -168,12 +172,21 @@ public sealed class RegistrationEngine
             accessPath = root;
             accessKind = "directory";
             var candidates = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            if (registration.SourcePath is null)
+            var sqlCandidates = new List<SqlServerReference>();
+            if (registration.SourcePath is null || registration.SqlServer is not null)
             foreach (var path in AssociatedFiles(root, 0))
             {
                 if (DatabaseExtension(path)) candidates.Add(path);
                 var json = Path.GetExtension(path).Equals(".json", StringComparison.OrdinalIgnoreCase);
                 var configuration = !registration.DiscoveryOnlyScope || IsDiscoveryConfiguration(path);
+                var sqlConfiguration = json && configuration ||
+                    path.Equals(executable + ".config", StringComparison.OrdinalIgnoreCase);
+                if (sqlConfiguration)
+                {
+                    registration = registration with { DiscoveryFiles = registration.DiscoveryFiles.Append(path)
+                        .Distinct(StringComparer.OrdinalIgnoreCase).ToList() };
+                    sqlCandidates.AddRange(SqlServerConfiguration.Discover(path));
+                }
                 if (registration.DiscoveryOnlyScope && json && !configuration &&
                     !path.EndsWith(".deps.json", StringComparison.OrdinalIgnoreCase) &&
                     !path.EndsWith(".runtimeconfig.json", StringComparison.OrdinalIgnoreCase)) candidates.Add(path);
@@ -192,6 +205,8 @@ public sealed class RegistrationEngine
                         }
                 }
             }
+            if (sqlCandidates.Count > 0 || registration.SqlServer is not null)
+                return DiscoverSqlServer(registration, sqlCandidates, candidates);
             if (candidates.Count == 0 && Path.GetFileName(executable).Equals("RestaurantLegacyApp.exe", StringComparison.OrdinalIgnoreCase))
                 candidates.Add(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "RestaurantLegacyApp", "restaurant.db"));
             registration = registration with { Candidates = candidates.Take(20).ToList() };
@@ -213,21 +228,7 @@ public sealed class RegistrationEngine
             RejectLinks(sourcePath);
             registration = Log(registration, "Read", "Reading authorized source and validating reviewed mappings.");
             var data = Read(sourcePath);
-            var mappings = BuildMappings(data);
-            if (!mappings.ContainsKey("reservations"))
-                return Save(registration with { Status = "NeedsInput", Message = "Source is readable, but no validated reservation mapping exists. Supply a vendor export or a reviewed connector profile.", Connector = null });
-            var source = new SourceDefinition
-            {
-                Id = registration.Id, ApplicationId = "restaurant", DisplayName = registration.DisplayName ?? "Restaurant",
-                AdapterType = "http", MappingVersion = "reviewed-restaurant-v2", Enabled = true, Mappings = mappings
-            };
-            var normalized = Normalizer.Normalize(source, "host-bridge", data, null);
-            _ = new RestaurantRules().Evaluate(normalized.Snapshot,
-                RestaurantRules.WeekOf(DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeBySystemTimeZoneId(DateTimeOffset.UtcNow, source.TimeZone).DateTime)), source.TimeZone, source.Rules);
-            return Save(registration with { Status = "Ready", Permission = null, RequestedScopes = [], Source = source,
-                LastReadAt = DateTimeOffset.UtcNow,
-                Connector = "reviewed-read-only-" + (DatabaseExtension(sourcePath) ? "sqlite" : "json"),
-                Message = "Reviewed connector template assembled; mapped source records validated. Ready for analysis; unmapped entities remain explicitly unobserved." });
+            return Complete(registration, data, DatabaseExtension(sourcePath) ? "sqlite" : "json");
         }
         catch (UnauthorizedAccessException exception)
         {
@@ -253,17 +254,80 @@ public sealed class RegistrationEngine
         }
     }
 
+    private AppRegistration DiscoverSqlServer(AppRegistration registration, List<SqlServerReference> candidates, HashSet<string> files)
+    {
+        var reference = registration.SqlServer is null ? null :
+            candidates.SingleOrDefault(candidate => candidate.ConfigurationPath == registration.SqlServer.ConfigurationPath &&
+                candidate.ConnectionName == registration.SqlServer.ConnectionName);
+        reference ??= candidates.Count == 1 && files.Count == 0 ? candidates[0] : null;
+        if (reference is null)
+            return Save(registration with { Status = "NeedsInput", Source = null, Connector = null, Permission = null, RequestedScopes = [],
+                Candidates = files.Concat(candidates.Select(candidate => candidate.Scope)).Take(20).ToList(),
+                Message = "No unambiguous SQL Server reference was found. Configure one declared connection string, or select a supported file export in Logs; no database connection was attempted." });
+        registration = Log(registration with { SqlServer = reference, SourcePath = reference.ConfigurationPath,
+            Source = null, Connector = null, Permission = null, RequestedScopes = [], Candidates = [reference.Scope] },
+            "Discovery", "SQL Server database identified: " + reference.Scope);
+        if (!SqlAllowed(registration))
+        {
+            var permission = new RegistrationPermission(reference.Scope, "database",
+                "Read reviewed mapped records from this SQL Server/database. " +
+                (reference.IntegratedSecurity ? "Use the host bridge's Windows identity. " : "Use the login declared in local configuration; credentials remain on the host. ") +
+                "Requires SELECT permission, trusted TLS, and existing snapshot isolation. No database writes or permission changes.");
+            return Save(registration with { Status = "AwaitingAuthorization", Permission = permission, RequestedScopes = [permission],
+                Message = "Application identified; approve its exact SQL Server/database before any connection or schema read." });
+        }
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        try
+        {
+            var adapter = SqlAdapter(registration);
+            var definition = SqlDefinition(registration);
+            var schema = adapter.DiscoverAsync(definition, timeout.Token).GetAwaiter().GetResult();
+            var data = new RawData();
+            foreach (var collection in schema.Collections) data.Schemas[collection.Key] = collection.Value;
+            var mappings = BuildMappings(data);
+            if (mappings.ContainsKey("reservations"))
+                data = adapter.ReadRawAsync(definition with { Mappings = mappings }, timeout.Token).GetAwaiter().GetResult();
+            return Complete(registration, data, "sqlserver");
+        }
+        catch (OperationCanceledException) when (timeout.IsCancellationRequested)
+        {
+            throw new AdapterException("sqlserver_timeout", "SQL Server registration exceeded its 20-second budget. Review connectivity and query performance, then Validate.");
+        }
+    }
+
+    private AppRegistration Complete(AppRegistration registration, RawData data, string connector)
+    {
+        var mappings = BuildMappings(data);
+        if (!mappings.ContainsKey("reservations"))
+            return Save(registration with { Status = "NeedsInput", Message = "Source is readable, but no validated reservation mapping exists. Supply a vendor export or a reviewed connector profile.", Connector = null });
+        var source = new SourceDefinition
+        {
+            Id = registration.Id, ApplicationId = "restaurant", DisplayName = registration.DisplayName ?? "Restaurant",
+            AdapterType = "http", MappingVersion = "reviewed-restaurant-v2", Enabled = true, Mappings = mappings
+        };
+        var normalized = Normalizer.Normalize(source, "host-bridge", data, null);
+        _ = new RestaurantRules().Evaluate(normalized.Snapshot,
+            RestaurantRules.WeekOf(DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeBySystemTimeZoneId(DateTimeOffset.UtcNow, source.TimeZone).DateTime)), source.TimeZone, source.Rules);
+        return Save(registration with { Status = "Ready", Permission = null, RequestedScopes = [], Source = source,
+            LastReadAt = DateTimeOffset.UtcNow,
+            Connector = "reviewed-read-only-" + connector,
+            Message = "Reviewed connector template assembled; mapped source records validated. Ready for analysis; unmapped entities remain explicitly unobserved." });
+    }
+
     public RawData Snapshot(string id)
     {
         lock (gate)
         {
             var registration = Get(id);
-            if (registration.Status != "Ready" || registration.SourcePath is null || !DataAllowed(registration.SourcePath, registration))
+            if (registration.Status != "Ready" || registration.SourcePath is null ||
+                !(registration.SqlServer is null ? DataAllowed(registration.SourcePath, registration) : SqlAllowed(registration)))
                 throw new InvalidOperationException("Registration is not ready or source access is not authorized.");
             try
             {
                 RejectLinks(registration.SourcePath);
-                var data = Read(registration.SourcePath);
+                var data = registration.SqlServer is null ? Read(registration.SourcePath) :
+                    SqlAdapter(registration).ReadRawAsync(SqlDefinition(registration) with { Mappings = registration.Source!.Mappings }, default)
+                        .GetAwaiter().GetResult();
                 _ = Normalizer.Normalize(registration.Source!, "host-bridge", data, null);
                 Save(Log(registration with { LastReadAt = DateTimeOffset.UtcNow }, "Read", "Authorized source snapshot read and normalized."));
                 return data;
@@ -283,6 +347,20 @@ public sealed class RegistrationEngine
             }
         }
     }
+
+    private static bool SqlAllowed(AppRegistration registration) => registration.SqlServer is not null &&
+        registration.GrantedScopes.Any(scope => scope.Kind == "database" &&
+            scope.Path.Equals(registration.SqlServer.Scope, StringComparison.Ordinal));
+
+    private SqlServerAdapter SqlAdapter(AppRegistration registration) => sqlServerFactory(new SourceAuthorization(
+        registration.GrantedScopes.Where(scope => scope.Kind == "directory").Select(scope => scope.Path), [],
+        registration.GrantedScopes.Where(scope => scope.Kind == "database").Select(scope => scope.Path)));
+
+    private static SourceDefinition SqlDefinition(AppRegistration registration) => new()
+    {
+        Id = registration.Id, ApplicationId = "restaurant", AdapterType = "sqlserver",
+        SqlServer = registration.SqlServer, MappingVersion = "reviewed-restaurant-v2"
+    };
 
     private AppRegistration Save(AppRegistration registration)
     {
@@ -352,6 +430,7 @@ public sealed class RegistrationEngine
     private static bool IsDiscoveryConfiguration(string path) =>
         Path.GetFileName(path).Equals("restaurant-data.json", StringComparison.OrdinalIgnoreCase) ||
         Path.GetFileName(path).Equals("source.json", StringComparison.OrdinalIgnoreCase) ||
+        Path.GetFileName(path).Equals("appsettings.json", StringComparison.OrdinalIgnoreCase) ||
         Path.GetFileName(path).EndsWith(".config.json", StringComparison.OrdinalIgnoreCase);
 
     private static void RejectLinks(string path)
@@ -510,11 +589,15 @@ public sealed class RegistrationEngine
         Optional("reservations", "endsAt", "EndsAt");
         Optional("staffShifts", "employee", "Employee");
         Optional("inventory", "date", "Date");
-        if (data.Schemas.TryGetValue("StaffRequests", out var fields))
+        var requestCollections = data.Schemas.Keys.Where(key => key.Equals("StaffRequests", StringComparison.OrdinalIgnoreCase) ||
+            key.EndsWith(".StaffRequests", StringComparison.OrdinalIgnoreCase)).Take(2).ToArray();
+        if (requestCollections.Length == 1)
         {
+            var collection = requestCollections[0];
+            var fields = data.Schemas[collection];
             var names = new[] { "Id", "Employee", "Kind", "Status", "StartsAt", "EndsAt", "ShiftId", "ProposedStart", "ProposedEnd" };
             if (names.All(n => fields.Contains(n, StringComparer.OrdinalIgnoreCase)))
-                mappings["staffRequests"] = new() { Collection = "StaffRequests",
+                mappings["staffRequests"] = new() { Collection = collection,
                     Fields = names.ToDictionary(n => char.ToLowerInvariant(n[0]) + n[1..], n => n) };
         }
         return mappings;

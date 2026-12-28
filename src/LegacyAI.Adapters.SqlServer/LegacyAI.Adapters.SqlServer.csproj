@@ -1,0 +1,8 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Data.SqlClient" Version="8.0.0" />
+    <!-- Override SqlClient's vulnerable transitive cryptography dependency. -->
+    <PackageReference Include="Microsoft.Bcl.Cryptography" Version="11.0.1" />
+    <ProjectReference Include="..\LegacyAI.AdapterFramework\LegacyAI.AdapterFramework.csproj" />
+  </ItemGroup>
+</Project>

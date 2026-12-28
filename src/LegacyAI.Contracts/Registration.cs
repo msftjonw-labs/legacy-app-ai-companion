@@ -18,6 +18,7 @@ public sealed record AppRegistration
     public List<string> Candidates { get; init; } = [];
     public List<RegistrationLog> Logs { get; init; } = [];
     public string? SourcePath { get; init; }
+    public SqlServerReference? SqlServer { get; init; }
     public string? Connector { get; init; }
     public SourceDefinition? Source { get; init; }
     public DateTimeOffset? LastReadAt { get; init; }

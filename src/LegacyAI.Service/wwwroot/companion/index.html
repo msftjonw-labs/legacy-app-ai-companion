@@ -4,7 +4,7 @@
 <body>
 <header><h1>LegacyAI local companion</h1></header>
 <p id="error" role="alert"></p>
-<section><h2>App registration</h2><p>Enter the application executable path. Clicking Start permits read-only metadata and supported configuration discovery within its directory, at most two levels deep. Operational records are not read until you authorize the discovered files together in the popup. You can choose Not now.</p>
+<section><h2>App registration</h2><p>Enter the application executable path. Clicking Start permits read-only metadata and supported configuration discovery within its directory, at most two levels deep. Operational records are not read until you authorize the discovered files or SQL Server database in the popup. You can choose Not now.</p>
 <label>Application path <input id="path" placeholder="C:\...\LegacyApplication.exe"></label>
 <div class="registration-actions"><button id="register" title="Create a registration and permit bounded read-only metadata/configuration discovery. Operational data requires approval in the popup.">Start</button><button id="resume" title="Retry discovery and validate data access for the selected application, or the sole registration. This does not restart the service or run analysis." disabled>Validate</button><button id="remove" title="Choose an application registration to remove, or select All. Application files and data are not deleted." disabled>Remove</button><button id="logs" title="Review saved discovery, authorization and source-reading operations." aria-expanded="false" aria-controls="registration-logs">Logs</button></div>
 <p id="registration-progress" role="status"></p>

@@ -69,7 +69,14 @@ public sealed record SourceDefinition
     public bool Enabled { get; init; }
     public Dictionary<string, EntityMapping> Mappings { get; init; } = new(StringComparer.OrdinalIgnoreCase);
     public HttpSourceOptions Http { get; init; } = new();
+    public SqlServerReference? SqlServer { get; init; }
     public RuleOptions Rules { get; init; } = new();
+}
+
+public sealed record SqlServerReference(
+    string Server, string Database, string ConfigurationPath, string ConnectionName, bool IntegratedSecurity)
+{
+    public string Scope => $"sqlserver://{Uri.EscapeDataString(Server)}/{Uri.EscapeDataString(Database)}?authentication={(IntegratedSecurity ? "windows" : "sql-login")}";
 }
 
 public sealed record HttpSourceOptions

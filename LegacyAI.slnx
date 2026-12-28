@@ -4,6 +4,7 @@
     <Project Path="src/LegacyAI.Adapters.File/LegacyAI.Adapters.File.csproj" />
     <Project Path="src/LegacyAI.Adapters.Http/LegacyAI.Adapters.Http.csproj" />
     <Project Path="src/LegacyAI.Adapters.SQLite/LegacyAI.Adapters.SQLite.csproj" />
+    <Project Path="src/LegacyAI.Adapters.SqlServer/LegacyAI.Adapters.SqlServer.csproj" />
     <Project Path="src/LegacyAI.BusinessRules/LegacyAI.BusinessRules.csproj" />
     <Project Path="src/LegacyAI.Contracts/LegacyAI.Contracts.csproj" />
     <Project Path="src/LegacyAI.Inference/LegacyAI.Inference.csproj" />

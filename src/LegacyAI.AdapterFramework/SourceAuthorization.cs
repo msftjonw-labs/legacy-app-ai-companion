@@ -6,9 +6,12 @@ public sealed class SourceAuthorization
 {
     private readonly string[] _roots;
     private readonly HashSet<string> _origins;
+    private readonly HashSet<string> _sqlDatabases;
 
-    public SourceAuthorization(IEnumerable<string> allowedRoots, IEnumerable<string> allowedHttpOrigins)
+    public SourceAuthorization(IEnumerable<string> allowedRoots, IEnumerable<string> allowedHttpOrigins,
+        IEnumerable<string>? allowedSqlDatabases = null)
     {
+        _sqlDatabases = new(allowedSqlDatabases ?? [], StringComparer.Ordinal);
         _roots = allowedRoots.Select(root =>
         {
             if (string.IsNullOrWhiteSpace(root) || !System.IO.Path.IsPathFullyQualified(root))
@@ -47,7 +50,13 @@ public sealed class SourceAuthorization
         {
             ValidatePath(source.Path);
         }
-        else throw new AdapterException("unsupported_adapter", "Use sqlite, file or http with an explicitly authorized integration surface.");
+        else if (string.Equals(source.AdapterType, "sqlserver", StringComparison.OrdinalIgnoreCase))
+        {
+            if (source.SqlServer is null || !_sqlDatabases.Contains(source.SqlServer.Scope))
+                throw new AdapterException("unauthorized_database", "Approve the exact SQL Server/database before connecting.");
+            ValidatePath(source.SqlServer.ConfigurationPath);
+        }
+        else throw new AdapterException("unsupported_adapter", "Use sqlite, sqlserver, file or http with an explicitly authorized integration surface.");
     }
 
     public void ValidateEndpoint(Uri endpoint)

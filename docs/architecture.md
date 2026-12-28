@@ -17,7 +17,15 @@ Registration is controlled through the service API/page. A container cannot insp
 
 Jobs and scopes persist outside the image. `AwaitingAuthorization` preserves work and requests exact read scope or supported Windows authorization. `NeedsInput` provides corrective source/executable selection. `Ready` means mapped records validated, not universal application compatibility or complete observation of unmapped entities.
 
-Start explicitly permits executable metadata and two levels of supported associated configuration discovery. The webpage supplies only the executable path. Metadata/configuration files read and exact operational file paths appear in one approval popup. Only Authorize all permits operational reads; adjacent exports are not read as configuration. Ambiguous sources require selection rather than speculative grants. SQLite schemas and supported JSON exports generate reviewed restaurant templates. Extraction reads selected mapped collections/columns consistently, not unrelated tables. SQLite uses read-only mode, private cache, no pooling, `query_only` and `trusted_schema=OFF`.
+Start explicitly permits executable metadata and two levels of supported associated configuration discovery. The webpage supplies only the executable path. Metadata/configuration files read and exact operational file paths or SQL Server database scopes appear in one approval popup. Only Authorize all permits operational reads; adjacent exports are not read as configuration. Ambiguous sources require correction rather than speculative grants. SQLite/SQL Server schemas and supported JSON exports generate reviewed restaurant templates. Extraction reads selected mapped collections/columns consistently, not unrelated tables. SQLite uses read-only mode, private cache, no pooling, `query_only` and `trusted_schema=OFF`.
+
+SQL Server connects from the host bridge, using its Windows identity or a locally
+declared SQL login. No database connection occurs before exact server/database
+approval. The bridge rechecks declared targets before each read and keeps
+credentials out of registration state and transport. Encrypted connections and
+one bounded SNAPSHOT transaction are used; trusted TLS, SELECT-only permissions
+and database snapshot isolation must already be configured. No SQL Server engine,
+permission changes or application-data writes are installed/performed.
 
 Readiness reports model state independently. Model initialization failures leave registration available. Registration validation and explicit analysis read data; capabilities polling does not. Reads reconcile current changes/deletions, not every intermediate event.
 

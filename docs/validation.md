@@ -1,5 +1,40 @@
 # Executed validation
 
+## SQL Server registration
+
+The solution builds with zero warnings/errors. All four managed runners pass:
+30 unit checks, 30 file/HTTP adapter checks, 23 integration checks, and nine
+service/UI resilience checks.
+
+SQL Server checks exercise exact database consent, both authentication modes,
+credential redaction, configuration changes, snapshot transactions, mapped
+SELECTs, 10,000/10,001-row boundaries, schema/field limits, identifier quoting
+and casing, timezone ambiguity, deterministic normalization/analysis, and
+registration persistence/removal. An actual SqlClient loopback connection-failure
+check verifies provider loading and redacted failure handling. Database reads
+otherwise use provider fixtures, **not a running SQL Server**. No live SQL Server
+or SQL Server container execution has been validated.
+
+Browser checks against an isolated companion page with mocked registration APIs
+passed for Windows and SQL login modes: the popup showed the server, database,
+and authentication mode; Not now granted nothing; reopening and Authorize all
+reached Ready with exactly one approval request and no page errors. The temporary
+server and state were removed; existing deployed registrations were untouched.
+
+For a real-server check, provide an absolute path to protected local configuration
+with one declared connection string, explicitly approve that test, and run:
+
+```powershell
+$env:LEGACYAI_TEST_SQLSERVER_CONFIG = 'C:\private\sqlserver.config.json'
+$env:LEGACYAI_TEST_SQLSERVER_APPROVED = 'true'
+dotnet run --project tests\integration\LegacyAI.IntegrationTests.csproj -c Release
+```
+
+This approval is only for the test run; it does not create application
+registrations. The database must already meet the permissions/TLS/snapshot
+prerequisites and expose reviewed restaurant mappings. No data writes or schema
+setup are performed. Omit these variables to skip the live check explicitly.
+
 ## Standalone repository separation
 
 LegacyAI now builds its own thirteen-project solution without the restaurant

@@ -9,7 +9,9 @@ This is a single-host proof of concept, not a hardened multi-tenant product. The
 - Discovery is bounded to two associated directory levels and supported configuration references. Ambiguity needs selection; unsupported formats need a vendor export or reviewed connector.
 - Read-only SQLite extraction uses private cache, no pooling, `query_only` and `trusted_schema=OFF`; only reviewed mapped collections/columns are exported. Existing SQLite journal access may be required. Never grant source writes to make extraction succeed.
 - Drive roots, UNC/device paths, alternate streams and reparse-point components are rejected; discovered reparse children are skipped. Path checks do not eliminate filesystem rename races, so protect authorized directories from untrusted writes.
-- Connector construction assembles reviewed templates, not arbitrary generated programs, uploaded plugins, credential extraction, executable patching or memory scraping.
+- Connector construction assembles reviewed templates, not arbitrary generated programs, uploaded plugins, protected-credential extraction, executable patching or memory scraping.
+- SQL Server discovery parses declared local connection strings but never connects before exact server/database approval. Both Windows integrated authentication (bridge identity) and SQL logins are supported. Connections force encrypted transport with certificate validation and issue only verified metadata/mapped SELECTs in snapshot transactions. SELECT-only database permissions, trusted certificates and existing snapshot isolation are operator prerequisites; read-only application intent does not enforce permissions.
+- SQL credentials remain in the existing protected host configuration and are reread locally after consent, not persisted in registrations or sent to the browser, container, model or logs. Protected configuration is not decrypted. Changed targets fail before connecting and any new database scope requires approval.
 - Source failures preserve observation history while marking registration/input status explicitly; old results are not new analysis.
 
 ## Network and credentials

@@ -110,11 +110,15 @@ async function registrations(){
     for(const registration of permissions){
       const scope=registration.permission,card=document.createElement('article');card.className='registration';approvals.append(card);
       text('h4',registration.displayName||registration.inputPath,card);
+      if(registration.sqlServer){
+        const sql=registration.sqlServer;
+        text('p',`SQL Server: ${sql.server}\nDatabase: ${sql.database}\nAuthentication: ${sql.integratedSecurity?'Host bridge Windows identity':'Locally configured SQL login'}`,card,'scope');
+      }
       if(registration.discoveryFiles?.length){
         text('p','Metadata/configuration files read under the discovery permission granted by Start:',card);
         for(const file of registration.discoveryFiles)text('p',file,card);
       }
-      text('p','Operational files requiring authorization:',card);
+      text('p','Operational sources requiring authorization:',card);
       const scopes=registration.requestedScopes?.length?registration.requestedScopes:[scope];
       for(const requested of scopes)text('p',`${requested.kind}: ${requested.path}\n${requested.reason}`,card,'scope');
       text('p','You can leave this pending without granting access.',card);
