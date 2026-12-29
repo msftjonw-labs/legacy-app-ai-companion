@@ -1,5 +1,5 @@
 param([switch]$CheckOnly)
-. (Join-Path $PSScriptRoot 'common.ps1')
+. (Join-Path $PSScriptRoot 'x64-common.ps1')
 $cli = Join-Path $script:ProjectRoot 'legacyai.cmd'
 if (-not (Test-Path -LiteralPath $cli -PathType Leaf)) { throw "CLI launcher is missing: $cli" }
 $entry = [IO.Path]::GetFullPath($script:ProjectRoot).TrimEnd('\')

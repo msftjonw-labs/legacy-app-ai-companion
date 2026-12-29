@@ -1,0 +1,80 @@
+body {
+  font-family: Segoe UI, Arial, sans-serif;
+  margin: 0;
+  background: #0f172a;
+  color: #e2e8f0;
+}
+
+main {
+  max-width: 980px;
+  margin: 2rem auto;
+  padding: 1.5rem;
+  background: #111827;
+  border: 1px solid #334155;
+  border-radius: 12px;
+}
+
+h1 {
+  margin-top: 0;
+}
+
+.actions {
+  display: flex;
+  gap: 0.75rem;
+  margin: 1rem 0;
+}
+
+button {
+  border: 1px solid #475569;
+  background: #1d4ed8;
+  color: #fff;
+  padding: 0.5rem 1rem;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+button[disabled] {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.status {
+  margin: 0.5rem 0 1rem;
+}
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+th, td {
+  border: 1px solid #334155;
+  padding: 0.5rem;
+  text-align: left;
+  vertical-align: top;
+}
+
+.fix-steps {
+  margin: 0;
+  padding-left: 1.1rem;
+}
+
+.fix-links {
+  margin-top: 0.4rem;
+}
+
+.fix-links a {
+  color: #93c5fd;
+}
+
+.pass {
+  color: #22c55e;
+}
+
+.warn {
+  color: #f59e0b;
+}
+
+.fail {
+  color: #ef4444;
+}

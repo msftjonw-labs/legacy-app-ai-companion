@@ -1,6 +1,6 @@
 [CmdletBinding()]
 param()
-. "$PSScriptRoot\common.ps1"
+. "$PSScriptRoot\x64-common.ps1"
 $deployment = Read-Deployment
 $christmas = Get-Date -Year (Get-Date).Year -Month 12 -Day 25 -Hour 18 -Minute 0 -Second 0
 Write-Host "Dashboard: http://127.0.0.1:$($deployment.port)"

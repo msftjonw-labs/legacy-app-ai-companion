@@ -10,7 +10,7 @@ param(
     [switch]$NoBuild,
     [switch]$Wait
 )
-. "$PSScriptRoot\common.ps1"
+. "$PSScriptRoot\x64-common.ps1"
 if (-not $StatePath) { $StatePath = Join-Path $script:ProjectRoot '.state\native' }
 if (-not $PublishedPath) { $PublishedPath = Join-Path $script:ProjectRoot '.state\snapshots' }
 if ([Environment]::OSVersion.Platform -ne [PlatformID]::Win32NT) { throw 'This native launch script requires Windows.' }

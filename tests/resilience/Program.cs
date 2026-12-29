@@ -187,6 +187,8 @@ try
                 {
                     services.Replace(ServiceDescriptor.Singleton<IServer, InProcessServer>());
                     services.RemoveAll<IHostedService>();
+                    services.Replace(ServiceDescriptor.Singleton<IAnalysisPlanner, GeneralFixturePlanner>());
+                    services.Replace(ServiceDescriptor.Singleton<ITabularSource, GeneralFixtureSource>());
                 });
             await local.StartAsync();
             try
@@ -199,30 +201,59 @@ try
                     companion.Contains("Ask your question") && companion.Contains(">Submit</button>") && companion.Contains("<div id=\"answer\" hidden><h3>Answer</h3>") &&
                     companion.Contains("<h2>App registration</h2>") && companion.Contains("id=\"registrations\" hidden") &&
                     companion.Contains(">Logs</button>") && companion.Contains("id=\"registration-logs\" hidden") &&
-                    companion.Contains(">Start</button>") && companion.Contains(">Validate</button>") && companion.Contains(">Refresh</button>") &&
+                    companion.Contains(">Start</button>") && !companion.Contains(">Validate</button>") && !companion.Contains("id=\"resume\"") &&
+                    !companion.Contains("id=\"approval-application\"") && companion.Contains(">Refresh</button>") &&
                     companion.Contains("id=\"remove-dialog\"") && companion.Contains("id=\"remove-target\" required") &&
+                    companion.Contains("<button id=\"remove-confirm\" type=\"submit\">Remove</button><button id=\"remove-cancel\" type=\"button\">Cancel</button>") &&
                     companion.Contains("<dialog id=\"approval-dialog\" aria-labelledby=\"approval-title\">") &&
                     companion.Contains("id=\"approval-scopes\"") && companion.Contains("id=\"approval-error\" role=\"alert\"") &&
-                    companion.Contains("id=\"approval-close\" type=\"button\">Not now</button>") &&
+                    companion.Contains("id=\"approval-close\" type=\"button\">Close</button>") &&
                     !companion.Contains("id=\"source-path\"") && companion.Contains("Clicking Start permits read-only metadata") &&
-                    companion.IndexOf(">Start</button>", StringComparison.Ordinal) < companion.IndexOf(">Validate</button>", StringComparison.Ordinal) &&
-                    companion.IndexOf(">Validate</button>", StringComparison.Ordinal) < companion.IndexOf("id=\"remove\"", StringComparison.Ordinal) &&
+                    companion.IndexOf("id=\"refresh\"", StringComparison.Ordinal) < companion.IndexOf("id=\"remove\"", StringComparison.Ordinal) &&
                     companion.IndexOf("id=\"application\"", StringComparison.Ordinal) < companion.IndexOf("id=\"refresh\"", StringComparison.Ordinal) &&
-                    companion.Contains("title=\"Create a registration") && companion.Contains("title=\"Retry discovery") && companion.Contains("title=\"Reload saved registrations"),
+                    companion.Contains("title=\"Create a registration") && companion.Contains("title=\"Reload saved registrations"),
                     "Companion should serve the simplified general operation-analysis interface.");
                 Check(!companion.Contains("Local service") && !companion.Contains("id=\"key\"") && !companion.Contains("type=\"date\"") &&
                     !companion.Contains("Daily inventory") && !companion.Contains("Risks and evidence") && !companion.Contains("RestaurantLegacyApp.exe") &&
                     !companion.Contains("The legacy app stays independent.") && !companion.Contains("Operation analysis") && !companion.Contains("Analysis result"),
                     "Service controls, calendar inputs and restaurant-specific interface fields should be absent.");
+                Check(companion.IndexOf("id=\"logs\"", StringComparison.Ordinal) > companion.IndexOf("<dialog id=\"approval-dialog\"", StringComparison.Ordinal) &&
+                    companion.IndexOf("id=\"registration-logs\"", StringComparison.Ordinal) > companion.IndexOf("<dialog id=\"approval-dialog\"", StringComparison.Ordinal) &&
+                    companion.IndexOf("id=\"approval-authorize\"", StringComparison.Ordinal) < companion.IndexOf("id=\"approval-resolve\"", StringComparison.Ordinal) &&
+                    companion.IndexOf("id=\"approval-resolve\"", StringComparison.Ordinal) < companion.IndexOf("id=\"logs\"", StringComparison.Ordinal) &&
+                    companion.IndexOf("id=\"logs\"", StringComparison.Ordinal) < companion.IndexOf("id=\"approval-close\"", StringComparison.Ordinal),
+                    "Logs and log content belong inside the app-registration popup, not the main page.");
                 using var sameOrigin = new HttpRequestMessage(HttpMethod.Get, "/api/analysis/capabilities");
                 sameOrigin.Headers.Add("Origin", "http://127.0.0.1");
                 Check((await anonymous.SendAsync(sameOrigin)).IsSuccessStatusCode, "Same-origin browser requests should work.");
+                var generic = await anonymous.PostAsJsonAsync("/api/analysis", new
+                {
+                    version = 1, applicationId = "general", registrationId = "12345678901234567890123456789012",
+                    query = "Count rows in Assets"
+                });
+                Check(generic.IsSuccessStatusCode, "Generic API accepts non-restaurant questions without a date.");
+                var genericResult = await generic.Content.ReadFromJsonAsync<TabularResult>();
+                Check(genericResult?.Rows.Single()["Count"] == "2" && genericResult.Status == "completed",
+                    "Actual API returns deterministic generic results with evidence, not restaurant alerts.");
+                generic = await anonymous.PostAsJsonAsync("/api/analysis", new
+                {
+                    version = 1, applicationId = "general", registrationId = "12345678901234567890123456789012",
+                    query = "Unknown meaning"
+                });
+                genericResult = await generic.Content.ReadFromJsonAsync<TabularResult>();
+                Check(genericResult?.Status == "clarification_required" && genericResult.ObservedAt is null,
+                    "Generic API exposes clarification distinctly from completed analysis.");
                 foreach (var origin in new[] { "https://example.com", "null" })
                 {
                     using var foreign = new HttpRequestMessage(HttpMethod.Post, "/api/registrations/083e4eead7a642c18be0573e6391227b/authorize");
                     foreign.Headers.Add("Origin", origin);
                     Check((await anonymous.SendAsync(foreign)).StatusCode == HttpStatusCode.Forbidden, "Foreign or opaque origins must not authorize source access.");
                 }
+                using var foreignResolve = new HttpRequestMessage(HttpMethod.Post, "/api/registrations/083e4eead7a642c18be0573e6391227b/resolve");
+                foreignResolve.Headers.Add("Origin", "https://example.com");
+                Check((await anonymous.SendAsync(foreignResolve)).StatusCode == HttpStatusCode.Forbidden, "Foreign pages must not trigger resolution reads or state repairs.");
+                using var invalidResolve = await anonymous.PostAsJsonAsync("/api/registrations/not-an-id/resolve", new { });
+                Check(invalidResolve.StatusCode == HttpStatusCode.BadRequest, "Resolve rejects invalid IDs before contacting the bridge.");
                 using var crossSite = new HttpRequestMessage(HttpMethod.Get, "/api/registrations");
                 crossSite.Headers.Add("Sec-Fetch-Site", "cross-site");
                 Check((await anonymous.SendAsync(crossSite)).StatusCode == HttpStatusCode.Forbidden, "Cross-site fetches must be rejected even without Origin.");
@@ -252,3 +283,18 @@ finally
     await app.StopAsync(); await app.DisposeAsync();
 }
 return suite.Finish();
+
+sealed class GeneralFixturePlanner : IAnalysisPlanner
+{
+    public bool Ready => true;
+    public Task<TabularPlan> PlanAsync(string question, TabularSchema schema, CancellationToken token) => Task.FromResult(
+        question == "Unknown meaning" ? new TabularPlan { Clarification = "Which field meaning should be used?" } :
+            new TabularPlan { Collection = "Assets", Measures = [new("Count", "count")] });
+}
+sealed class GeneralFixtureSource : ITabularSource
+{
+    public Task<TabularSchema> SchemaAsync(string id, CancellationToken token) => Task.FromResult(
+        new TabularSchema(id, new Dictionary<string, IReadOnlyList<string>> { ["Assets"] = new[] { "Id" } }));
+    public Task<TabularSnapshot> TabularAsync(string id, TabularPlan plan, CancellationToken token) => Task.FromResult(
+        new TabularSnapshot(id, DateTimeOffset.UtcNow, [new() { ["Id"] = "a" }, new() { ["Id"] = "b" }]));
+}

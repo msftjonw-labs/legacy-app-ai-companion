@@ -5,7 +5,10 @@ param(
     [ValidatePattern('^[a-z0-9][a-z0-9._/:-]*$')][string]$Image = 'legacyai:local',
     [switch]$SkipPublisher
 )
-. "$PSScriptRoot\common.ps1"
+. "$PSScriptRoot\x64-common.ps1"
+& (Join-Path $PSScriptRoot 'preflight.ps1') -Mode x64 -Output text -StatePath $StatePath
+if ($LASTEXITCODE -eq 2) { throw 'Preflight checks failed. Resolve blockers and retry.' }
+if ($LASTEXITCODE -ne 0) { throw 'Preflight checks did not complete successfully.' }
 Assert-Docker $Isolation
 Assert-Sdk
 $state = Get-DedicatedDirectory $StatePath

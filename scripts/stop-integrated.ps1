@@ -1,5 +1,5 @@
 param([string]$ContainerName = 'legacyai-integrated', [string]$StatePath)
-. (Join-Path $PSScriptRoot 'integrated-common.ps1')
+. (Join-Path $PSScriptRoot 'arm64-common.ps1')
 Assert-IntegratedDocker
 Assert-OwnedIntegratedContainer $ContainerName
 & docker stop --time 45 $ContainerName

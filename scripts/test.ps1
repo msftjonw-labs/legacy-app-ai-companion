@@ -8,7 +8,7 @@ param(
     [string]$LegacyApplicationPath,
     [string]$AdminKey = $env:LEGACYAI_ADMIN_KEY
 )
-. "$PSScriptRoot\common.ps1"
+. "$PSScriptRoot\x64-common.ps1"
 if ($ExerciseOutage -and ($Mode -eq 'managed' -or -not $DisposableLegacyDatabase -or -not $LegacyApplicationPath)) {
     throw '-ExerciseOutage requires -Mode container/all, an external -LegacyApplicationPath and an explicit -DisposableLegacyDatabase. It performs real temporary CRUD; never use production data.'
 }

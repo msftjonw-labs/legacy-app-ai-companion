@@ -292,6 +292,7 @@ await suite.Run("Invalid settings cannot replace persisted valid configuration",
     Throws<ArgumentException>(() => SettingsStore.ValidateSource(new() { Id = "bad/id", ApplicationId = "restaurant" }));
     Throws<ArgumentException>(() => SettingsStore.Validate(new() { WeekStart = "2026-12-25" }));
 });
+await GeneralAnalysisChecks.Run(suite);
 return suite.Finish();
 
 sealed class StubHandler(Func<HttpRequestMessage, HttpResponseMessage> respond) : HttpMessageHandler

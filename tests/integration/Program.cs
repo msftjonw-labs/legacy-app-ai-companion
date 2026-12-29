@@ -236,6 +236,14 @@ await suite.Run("One approval grants only the supplied application directory and
 });
 await suite.Run("Start discovers referenced SQLite files but one explicit approval is required for operational reads", () =>
 {
+    using var owner = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = database, Pooling = false }.ToString());
+    owner.Open();
+    using (var observation = owner.CreateCommand())
+    {
+        observation.CommandText = "SELECT COUNT(*) FROM Reservations";
+        observation.ExecuteScalar();
+    }
+    Check(File.Exists(database + "-wal") && File.Exists(database + "-shm"), "The simulated app keeps its own WAL sidecars available.");
     var installed = Path.Combine(directory.Path, "automatic-app");
     Directory.CreateDirectory(installed);
     var executable = Path.Combine(installed, "RestaurantLegacyApp.exe");
@@ -244,7 +252,12 @@ await suite.Run("Start discovers referenced SQLite files but one explicit approv
     File.WriteAllText(config, JsonSerializer.Serialize(new { databasePath = database }));
     File.WriteAllText(Path.Combine(installed, "RestaurantLegacyApp.deps.json"), "{");
     File.WriteAllText(Path.Combine(installed, "RestaurantLegacyApp.runtimeconfig.json"), "{");
-    var hash = Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(database)));
+    string DatabaseHash()
+    {
+        using var stream = new FileStream(database, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        return Convert.ToHexString(SHA256.HashData(stream));
+    }
+    var hash = DatabaseHash();
     var state = Path.Combine(directory.Path, "automatic-state");
     var engine = new RegistrationEngine(state);
     var registration = engine.Create(executable, discover: true);
@@ -263,7 +276,7 @@ await suite.Run("Start discovers referenced SQLite files but one explicit approv
     Check(registration.Status == "Ready" && registration.Permission is null && registration.RequestedScopes.Count == 0 &&
         registration.GrantedScopes.Count(p => p.Kind == "file") == 3 && engine.Snapshot(registration.Id).ContainsKey("Reservations"),
         "Authorize all grants exactly the listed operational files and reaches Ready.");
-    Check(Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(database))) == hash, "Discovery and analysis do not change the database.");
+    Check(DatabaseHash() == hash, "Discovery and analysis do not change the database.");
 });
 await suite.Run("Metadata discovery does not read adjacent JSON operational exports before approval", () =>
 {
@@ -388,4 +401,5 @@ await suite.Run("Malformed registered JSON marks prior observations stale and re
     Check(engine.Resume(registration.Id).Status == "Ready" && engine.Snapshot(registration.Id)["Reservations"].Count == 1, "Repair resumes the same registration.");
 });
 await SqlServerChecks.Run(suite, directory.Path);
+await TabularRegistrationChecks.Run(suite, directory.Path);
 return suite.Finish();

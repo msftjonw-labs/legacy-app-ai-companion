@@ -5,7 +5,7 @@ param(
     [ValidateRange(2, 3600)][int]$Interval = 5,
     [switch]$Once
 )
-. "$PSScriptRoot\common.ps1"
+. "$PSScriptRoot\x64-common.ps1"
 Assert-WindowsAmd64
 $published = Get-DedicatedDirectory $PublishedPath
 $source = [IO.Path]::GetFullPath($SourceDatabase)
@@ -13,7 +13,7 @@ if ((Test-Within $source $published) -or -not (Test-Path -LiteralPath $source -P
     throw 'Source must exist and must be outside the dedicated published directory.'
 }
 $assembly = Join-Path $script:ProjectRoot '.deploy\publisher\LegacyAI.SnapshotPublisher.dll'
-if (-not (Test-Path -LiteralPath $assembly)) { throw 'Build publisher with install.ps1 first, or dotnet publish it to .deploy\publisher.' }
+if (-not (Test-Path -LiteralPath $assembly)) { throw 'Build publisher with x64-install.ps1 first, or dotnet publish it to .deploy\publisher.' }
 $arguments = @($assembly, '--source', $source, '--output', (Join-Path $published 'published.db'), '--interval', "$Interval")
 if ($Once) { $arguments += '--once' }
 & dotnet @arguments

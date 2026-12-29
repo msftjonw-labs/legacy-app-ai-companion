@@ -43,11 +43,17 @@ public sealed class SqlServerAdapter(SourceAuthorization authorization, Func<DbC
     public async Task<AdapterReadResult> ReadAsync(SourceDefinition source, string? previousChangeToken, CancellationToken cancellationToken) =>
         Normalizer.Normalize(source, Type, await ReadRawAsync(source, cancellationToken), previousChangeToken);
 
-    public async Task<RawData> ReadRawAsync(SourceDefinition source, CancellationToken cancellationToken)
+    public Task<RawData> ReadRawAsync(SourceDefinition source, CancellationToken cancellationToken) =>
+        ReadRawAsync(source, cancellationToken, false);
+
+    public Task<RawData> ReadTabularAsync(SourceDefinition source, CancellationToken cancellationToken) =>
+        ReadRawAsync(source, cancellationToken, true);
+
+    private async Task<RawData> ReadRawAsync(SourceDefinition source, CancellationToken cancellationToken, bool tabular)
     {
         try
         {
-            Normalizer.ValidateMappings(source);
+            if (!tabular) Normalizer.ValidateMappings(source);
             using var timeout = Budget(cancellationToken);
             await using var connection = await OpenAsync(source, timeout.Token);
             await using var transaction = await connection.BeginTransactionAsync(IsolationLevel.Snapshot, timeout.Token);
@@ -67,7 +73,8 @@ public sealed class SqlServerAdapter(SourceAuthorization authorization, Func<DbC
                 command.Transaction = transaction;
                 command.CommandTimeout = 5;
                 var separator = collection.IndexOf('.');
-                command.CommandText = $"SELECT TOP ({Normalizer.MaxRows + 1}) {string.Join(",", fields.Select(Quote))} FROM {Quote(collection[..separator])}.{Quote(collection[(separator + 1)..])}";
+                var projection = fields.Length == 0 ? "1" : string.Join(",", fields.Select(Quote));
+                command.CommandText = $"SELECT TOP ({Normalizer.MaxRows + 1}) {projection} FROM {Quote(collection[..separator])}.{Quote(collection[(separator + 1)..])}";
                 await using var reader = await command.ExecuteReaderAsync(CommandBehavior.SequentialAccess, timeout.Token);
                 var rows = new List<Dictionary<string, string?>>();
                 while (await reader.ReadAsync(timeout.Token))

@@ -1,4 +1,4 @@
-. (Join-Path $PSScriptRoot 'common.ps1')
+. (Join-Path $PSScriptRoot 'x64-common.ps1')
 
 function Assert-IntegratedDocker {
     if ([Environment]::OSVersion.Platform -ne [PlatformID]::Win32NT) { throw 'Windows is required.' }
@@ -30,7 +30,7 @@ function Get-IntegratedState([string]$StatePath) {
 function Get-IntegratedKey([string]$State, [string]$Name, [switch]$Create) {
     $file = Join-Path $State $Name
     if (-not (Test-Path -LiteralPath $file)) {
-        if (-not $Create) { throw "Missing key file: $file. Run install-integrated.ps1 first." }
+        if (-not $Create) { throw "Missing key file: $file. Run arm64-install.ps1 first." }
         $bytes = New-Object byte[] 32
         $random = [Security.Cryptography.RandomNumberGenerator]::Create()
         try { $random.GetBytes($bytes) } finally { $random.Dispose() }
@@ -71,7 +71,7 @@ function Wait-IntegratedReady([string]$Name, [string]$State) {
     for ($attempt = 0; $attempt -lt 90; $attempt++) {
         try {
             $response = Invoke-RestMethod "$origin/api/analysis/capabilities" -TimeoutSec 3
-            if ($response.ready -eq $true -and $response.version -eq 1 -and $response.applicationId -eq 'restaurant') { $ready = $true; break }
+            if ($response.ready -eq $true -and $response.version -eq 1 -and $response.applicationId -eq 'general') { $ready = $true; break }
             if ($response.modelStatus -like 'Failed:*') { throw "Model failed; registration webpage remains at $origin. Inspect container logs." }
         } catch [System.Net.WebException] {
             Write-Verbose 'Model is not yet ready.'
@@ -89,7 +89,7 @@ function Wait-IntegratedReady([string]$Name, [string]$State) {
 
 function Start-IntegratedBridge([string]$State, [string]$Origin, [string]$Key) {
     $exe = Join-Path $script:ProjectRoot '.deploy\host-bridge\LegacyAI.SnapshotPublisher.exe'
-    if (-not (Test-Path -LiteralPath $exe)) { throw 'Publish the host bridge with install-integrated.ps1 first.' }
+    if (-not (Test-Path -LiteralPath $exe)) { throw 'Publish the host bridge with arm64-install.ps1 first.' }
     $record = Join-Path $State '.legacyai-bridge.json'
     if (Test-Path -LiteralPath $record) {
         $saved = Get-Content -LiteralPath $record -Raw | ConvertFrom-Json

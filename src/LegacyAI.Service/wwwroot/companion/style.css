@@ -2,3 +2,5 @@
 .registration-actions{display:flex;flex-wrap:nowrap;overflow-x:auto}.registration-actions button{flex-shrink:0;white-space:nowrap}
 .application-selection{display:flex;flex-wrap:wrap;align-items:center}dialog{max-width:520px;border:1px solid #bcc9da;border-radius:12px;padding:24px}dialog::backdrop{background:#18243a80}dialog label{display:block}dialog select{max-width:100%}
 #remove-error,#approval-error{color:#a01e20;white-space:pre-wrap}
+#approval-dialog{max-width:min(900px,85vw)}#approval-dialog td{overflow-wrap:anywhere}
+.approval-actions{display:flex;align-items:center;flex-wrap:nowrap;gap:8px}.approval-actions button{margin:0;white-space:nowrap}.approval-actions #approval-close{margin-left:auto}

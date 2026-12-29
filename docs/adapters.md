@@ -22,6 +22,10 @@ All constructors share the centralized framework `Normalizer`.
 
 ## Mappings and reconciliation
 
+This section describes the retained mapped adapters and separate dashboard.
+Integrated general analysis does not require these domain mappings; see
+[general analysis](general-analysis.md).
+
 `Mappings` keys are `reservations` (`id`, `startsAt`, `guests`, optional `menuItem`/`endsAt`),
 `staffShifts` (`id`, `startsAt`, `endsAt`, `role`, optional `employee`) and `inventory`
 (`id`, `name`, `quantity`, `unitsPerCover`, optional `date` as `yyyy-MM-dd`). `Collection` selects a table/JSON
@@ -57,11 +61,12 @@ opened handle so atomic replacement cannot substitute another file's timestamp.
 `Provenance.ObservedAt` is ingestion time. HTTP has no general publication timestamp
 contract and uses successful ingestion time. Poll interval defaults to five seconds.
 
-Integrated ARM64 mode uses authenticated snapshots from an optional scoped host bridge.
-Registration validates actual records; explicit analysis reads current data. Readiness
-polling does not extract operational data. Discovery follows approved associated paths
-and SQL Server database scopes and assembles reviewed SQLite/SQL Server/JSON
-templates; unmapped tables/columns are not exported.
+Integrated ARM64 mode uses authenticated schema/selected-data requests through an
+optional scoped host bridge. Registration validates a discoverable tabular schema,
+not restaurant records. Explicit analysis selects one authorized collection and
+only the fields required by a validated plan. Count-only reads select a constant,
+not unnecessary payload columns. Readiness polling does not extract operational data.
+Discovery follows approved associated paths and SQL Server database scopes.
 The adapter/model and host bridge are started/stopped together. Earlier companion modes
 retain background polling.
 

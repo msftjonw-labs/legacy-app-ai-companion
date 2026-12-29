@@ -1,12 +1,27 @@
 param(
     [Parameter(Mandatory = $true)]
-    [ValidateSet('start', 'stop', 'restart')]
+    [ValidateSet('start', 'stop', 'restart', 'check', 'setup')]
     [string]$Action
 )
-. (Join-Path $PSScriptRoot 'integrated-common.ps1')
+. (Join-Path $PSScriptRoot 'arm64-common.ps1')
 $name = 'legacyai-integrated'
 $state = Join-Path $script:ProjectRoot '.state\integrated'
 try {
+    if ($Action -eq 'check') {
+        & (Join-Path $PSScriptRoot 'preflight.ps1') -Mode arm64 -Output text
+        exit $LASTEXITCODE
+    }
+
+    if ($Action -eq 'setup') {
+        & (Join-Path $PSScriptRoot 'setup-host.ps1') -Mode arm64 -StatePath $state
+        exit $LASTEXITCODE
+    }
+
+    if ($Action -eq 'start') {
+        & (Join-Path $PSScriptRoot 'setup-host.ps1') -Mode arm64 -StatePath $state
+        exit $LASTEXITCODE
+    }
+
     Assert-IntegratedDocker
     $existing = & docker ps -a --filter "name=^/$name`$" --format '{{.Names}}'
     Assert-NativeSuccess 'Checking the local inference service'
@@ -20,18 +35,10 @@ try {
         }
         if ($Action -eq 'stop') { exit 0 }
     }
-    $running = $false
-    if ($existing) {
-        $running = (& docker inspect $name --format '{{.State.Running}}') -eq 'true'
-        Assert-NativeSuccess 'Checking the local inference lifecycle'
+    if ($Action -eq 'restart') {
+        & (Join-Path $PSScriptRoot 'setup-host.ps1') -Mode arm64 -StatePath $state
+        exit $LASTEXITCODE
     }
-    if (-not $running) {
-        & (Join-Path $PSScriptRoot 'start-integrated.ps1') -ContainerName $name -StatePath $state
-    }
-    $origin = Wait-IntegratedReady $name $state
-    $url = "$origin/companion/index.html"
-    Write-Host "Opening $url in your default browser."
-    Start-Process -FilePath $url -ErrorAction Stop
 } catch {
     Write-Error -ErrorAction Continue "LegacyAI $Action failed: $($_.Exception.Message)"
     exit 1

@@ -194,22 +194,35 @@ internal static class SqlServerChecks
                 engine = Engine();
                 registration = engine.Resume(registration.Id);
                 Check(registration.Status == "AwaitingAuthorization" && created == 0, "Restart/Validate cannot bypass database consent.");
+                registration = engine.Resolve(registration.Id);
+                Check(created == 0 && registration.Resolution?.Status == "authorization_required" &&
+                    registration.Resolution.Actions.Any(action => action.Target == registration.SqlServer!.Scope &&
+                        action.RequiresAuthorization && !action.Executed), "Resolve lists exact SQL scope without connecting before consent.");
                 registration = engine.Authorize(registration.Id);
                 Check(registration.Status == "Ready" && registration.Connector == "reviewed-read-only-sqlserver" &&
                     engine.Snapshot(registration.Id)["dbo.Reservations"].Count == 1, registration.Message);
+                var genericSchema = engine.Schema(registration.Id);
+                var genericPlan = new TabularPlan { Collection = "dbo.Reservations", Measures = [new("Count", "count")] };
+                var genericResult = TabularAnalysis.Execute("Count records", genericSchema, genericPlan, engine.Tabular(registration.Id, genericPlan));
+                Check(genericResult.Rows.Single()["Count"] == "1" && connection.Commands.Last().Contains("SELECT TOP (10001) 1 FROM"),
+                    "SQL Server general analysis reads row counts without a business entity mapping.");
                 Check(new SqlConnectionStringBuilder(connection.ConnectionString).IntegratedSecurity == windows,
                     "Both configured authentication modes reach the database reader.");
                 var saved = File.ReadAllText(Path.Combine(state, "registrations.json"));
                 Check(!saved.Contains(testPassword) && !JsonSerializer.Serialize(engine.List()).Contains(testPassword),
                     "Credentials never enter persisted registrations, logs, or registration responses.");
+                registration = engine.Resolve(registration.Id);
+                Check(registration.Resolution?.Status == "resolved", "Already-authorized SQL validation can rebuild Companion connector state.");
                 var before = created;
                 WriteConfig(declared.Replace("Database=Restaurant", "Database=Changed"));
                 var failure = Throws<AdapterException>(() => engine.Snapshot(registration.Id));
                 Check(failure.Code == "sqlserver_source_changed" && created == before &&
-                    engine.Get(registration.Id).Status == "NeedsInput", "Changed targets fail before opening a connection.");
-                registration = engine.Resume(registration.Id);
+                    engine.Get(registration.Id).Status == "NeedsInput" && engine.Get(registration.Id).Resolution is null,
+                    "Changed targets fail before opening a connection and invalidate stale resolution reports.");
+                registration = engine.Resolve(registration.Id);
                 Check(registration.Status == "AwaitingAuthorization" && registration.Permission!.Path.Contains("/Changed?") &&
-                    created == before, "A changed database requests fresh exact consent.");
+                    created == before && registration.Resolution?.Status == "authorization_required",
+                    "Resolve repairs stale Companion source state but a changed database requests fresh exact consent.");
                 registration = engine.Authorize(registration.Id);
                 Check(registration.Status == "Ready", registration.Message);
                 before = created;
@@ -262,6 +275,12 @@ internal static class SqlServerChecks
                 { Operations = $"Server=localhost;Database=One;UnknownOption={testPassword}" } }));
             registration = engine.Resume(registration.Id);
             Check(registration.Status == "NeedsInput" && !registration.Message.Contains(testPassword), "Malformed credentials/configuration are redacted.");
+            var content = File.ReadAllText(localConfig);
+            registration = engine.Resolve(registration.Id);
+            Check(registration.Resolution?.Status == "manual_action_required" &&
+                registration.Resolution.Actions.Any(action => action.Target == localConfig && !action.Executed) &&
+                !JsonSerializer.Serialize(registration).Contains(testPassword) && File.ReadAllText(localConfig) == content && created == 0,
+                "Resolve lists configuration correction as manual, keeps credentials redacted, and edits nothing.");
             var xml = Path.Combine(installed, "unsafe.config");
             File.WriteAllText(xml, "<!DOCTYPE configuration [<!ENTITY x SYSTEM 'file:///C:/outside'>]><configuration>&x;</configuration>");
             Check(Throws<AdapterException>(() => SqlServerConfiguration.Discover(xml)).Code == "sqlserver_configuration", "XML DTD/external entities are prohibited.");

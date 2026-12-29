@@ -5,7 +5,7 @@ param(
     [string]$Image = 'legacyai-integrated:arm64',
     [string]$ContainerName = 'legacyai-integrated'
 )
-. (Join-Path $PSScriptRoot 'integrated-common.ps1')
+. (Join-Path $PSScriptRoot 'arm64-common.ps1')
 if (-not $StatePath) { $StatePath = Join-Path $script:ProjectRoot '.state\integrated' }
 Assert-IntegratedDocker
 $state = Get-IntegratedState $StatePath

@@ -4,7 +4,7 @@ using LegacyAI.Contracts;
 
 namespace LegacyAI.Service;
 
-public sealed class RegistrationClient : IDisposable
+public sealed class RegistrationClient : IDisposable, ITabularSource
 {
     private readonly HttpClient client;
     private readonly string dataKey;
@@ -20,7 +20,7 @@ public sealed class RegistrationClient : IDisposable
         if (key.Length < 32) throw new ArgumentException("Registration bridge key must be strong.");
         dataKey = key;
         client = new(new SocketsHttpHandler { UseProxy = false, AllowAutoRedirect = false })
-        { BaseAddress = Origin, Timeout = TimeSpan.FromSeconds(30), MaxResponseContentBufferSize = 1024 * 1024 };
+        { BaseAddress = Origin, Timeout = TimeSpan.FromSeconds(30), MaxResponseContentBufferSize = 16 * 1024 * 1024 };
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", key);
     }
     public async Task<T> GetAsync<T>(string route, CancellationToken token)
@@ -40,6 +40,14 @@ public sealed class RegistrationClient : IDisposable
         using var response = await client.DeleteAsync(route, token);
         await CheckAsync(response, token);
     }
+    public async Task<TabularSnapshot> TabularAsync(string id, TabularPlan plan, CancellationToken token)
+    {
+        using var response = await client.PostAsJsonAsync("registrations/" + id + "/tabular", plan, token);
+        await CheckAsync(response, token);
+        return await response.Content.ReadFromJsonAsync<TabularSnapshot>(token) ?? throw new InvalidDataException("Empty tabular snapshot response.");
+    }
+    public Task<TabularSchema> SchemaAsync(string id, CancellationToken token) =>
+        GetAsync<TabularSchema>("registrations/" + id + "/schema", token);
     public async Task<SourceDefinition> SourceAsync(string id, CancellationToken token)
     {
         if (!Guid.TryParseExact(id, "N", out _)) throw new ArgumentException("Select a valid registration.");

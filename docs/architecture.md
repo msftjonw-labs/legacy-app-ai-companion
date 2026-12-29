@@ -1,23 +1,24 @@
 # Architecture
 
 ```text
-Independent Windows WinForms app -> own SQLite writes/calendar
+Independent Windows legacy app -> its own operational storage
 Optional authorized host bridge -> bounded discovery/read-only extraction
                          |
                 private Docker NAT network
                          |
 ARM64 Server Core container / one process
   Companion webpage + key-free local registration/analysis API
-  HTTP adapter -> normalization -> deterministic rules -> baked Foundry Phi CPU
+  Authorized schema -> baked Foundry Phi CPU -> validated tabular plan
+  Selected snapshot -> deterministic filters/aggregates -> evidence and rows
 ```
 
 The desktop has no AI reference, client, timer or listener. Its requested calendar/staffing/inventory feature upgrades are separate from AI deployment. Starting/stopping AI never patches the executable or operational schema.
 
 Registration is controlled through the service API/page. A container cannot inspect arbitrary host files from a supplied host path: the optional external host bridge supplies that explicitly authorized access. Start/stop scripts own the bridge together with the container; it contains no model or polling worker.
 
-Jobs and scopes persist outside the image. `AwaitingAuthorization` preserves work and requests exact read scope or supported Windows authorization. `NeedsInput` provides corrective source/executable selection. `Ready` means mapped records validated, not universal application compatibility or complete observation of unmapped entities.
+Jobs and scopes persist outside the image. `AwaitingAuthorization` preserves work and requests exact read scope or supported Windows authorization. `NeedsInput` provides corrective source/executable selection. `Ready` means an authorized nonempty tabular schema is discoverable, not universal semantic compatibility or complete observation.
 
-Start explicitly permits executable metadata and two levels of supported associated configuration discovery. The webpage supplies only the executable path. Metadata/configuration files read and exact operational file paths or SQL Server database scopes appear in one approval popup. Only Authorize all permits operational reads; adjacent exports are not read as configuration. Ambiguous sources require correction rather than speculative grants. SQLite/SQL Server schemas and supported JSON exports generate reviewed restaurant templates. Extraction reads selected mapped collections/columns consistently, not unrelated tables. SQLite uses read-only mode, private cache, no pooling, `query_only` and `trusted_schema=OFF`.
+Start explicitly permits executable metadata and two levels of supported associated configuration discovery. The webpage supplies only the executable path. Metadata/configuration files read and exact operational file paths or SQL Server database scopes appear in one approval popup. Only Authorize all permits operational reads; adjacent exports are not read as configuration. Ambiguous sources require correction rather than speculative grants. SQLite/SQL Server schemas and supported JSON exports expose general collections/columns; no domain mapping is required. Extraction reads only the fields selected by a validated single-collection plan. SQLite uses read-only mode, private cache, no pooling, `query_only` and `trusted_schema=OFF`.
 
 SQL Server connects from the host bridge, using its Windows identity or a locally
 declared SQL login. No database connection occurs before exact server/database
@@ -29,7 +30,7 @@ permission changes or application-data writes are installed/performed.
 
 Readiness reports model state independently. Model initialization failures leave registration available. Registration validation and explicit analysis read data; capabilities polling does not. Reads reconcile current changes/deletions, not every intermediate event.
 
-Analysis resolves a bounded date range explicitly, evaluates ten business hours per day, and exposes dated daily ingredient demand separately. Pending requests are scenarios, never approvals. The model receives untrusted question text and qualitative finding codes/severities; calculated evidence owns numbers. No model output executes actions.
+Analysis gives untrusted question text and schema names to local Phi, validates its constrained JSON plan, and executes deterministic operations over an authorized bounded snapshot. Operational records are not sent to the planner. Unknown meanings require clarification rather than application profiles. The answer exposes the plan and evidence; joins, forecasts and operational edits are unsupported. See [general analysis](general-analysis.md).
 
 The container uses approved Server Core ARM64, `ContainerUser`, Hyper-V isolation, an 8 GiB limit and a baked CPU model with 4096-token limits. Nano ARM64 exists but lacks tested native dependencies. No host/cloud inference endpoint is used.
 

@@ -4,7 +4,10 @@ param(
     [string]$Image = 'legacyai-integrated:arm64',
     [string]$ModelPath
 )
-. (Join-Path $PSScriptRoot 'integrated-common.ps1')
+. (Join-Path $PSScriptRoot 'arm64-common.ps1')
+& (Join-Path $PSScriptRoot 'preflight.ps1') -Mode arm64 -Output text
+if ($LASTEXITCODE -eq 2) { throw 'Preflight checks failed. Resolve blockers and retry.' }
+if ($LASTEXITCODE -ne 0) { throw 'Preflight checks did not complete successfully.' }
 & (Join-Path $PSScriptRoot 'install-cli.ps1') -CheckOnly
 if (-not $StatePath) { $StatePath = Join-Path $script:ProjectRoot '.state\integrated' }
 Assert-IntegratedDocker

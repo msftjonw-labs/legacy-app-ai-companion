@@ -11,7 +11,7 @@ param(
     [string]$AllowedHttpOrigins = '',
     [string]$AllowedModelOrigins = ''
 )
-. "$PSScriptRoot\common.ps1"
+. "$PSScriptRoot\x64-common.ps1"
 Assert-Docker $Isolation
 Assert-Sdk
 $state = Get-DedicatedDirectory $StatePath

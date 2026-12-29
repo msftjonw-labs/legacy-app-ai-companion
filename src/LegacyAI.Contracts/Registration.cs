@@ -2,6 +2,8 @@ namespace LegacyAI.Contracts;
 
 public sealed record RegistrationPermission(string Path, string Kind, string Reason, bool RequiresWindowsAccess = false);
 public sealed record RegistrationLog(DateTimeOffset Timestamp, string Operation, string Message);
+public sealed record RegistrationResolutionAction(string Target, string Operation, bool RequiresAuthorization, bool Executed);
+public sealed record RegistrationResolution(string Status, string Summary, List<RegistrationResolutionAction> Actions);
 public sealed record AppRegistration
 {
     public string Id { get; init; } = "";
@@ -10,6 +12,8 @@ public sealed record AppRegistration
     public string? DisplayName { get; init; }
     public string Status { get; init; } = "AwaitingAuthorization";
     public string Message { get; init; } = "";
+    public string? BlockerCode { get; init; }
+    public RegistrationResolution? Resolution { get; init; }
     public RegistrationPermission? Permission { get; init; }
     public List<RegistrationPermission> RequestedScopes { get; init; } = [];
     public bool DiscoveryOnlyScope { get; init; }

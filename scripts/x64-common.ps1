@@ -136,7 +136,7 @@ function Get-ConfigKey([string]$StatePath, [switch]$Create) {
         $random = [Security.Cryptography.RandomNumberGenerator]::Create()
         try { $random.GetBytes($bytes) } finally { $random.Dispose() }
         $key = [Convert]::ToBase64String($bytes)
-    } else { throw 'Configuration key missing. Run install.ps1 -StatePath with this state directory, or supply the original LEGACYAI_CONFIG_KEY.' }
+    } else { throw 'Configuration key missing. Run x64-install.ps1 -StatePath with this state directory, or supply the original LEGACYAI_CONFIG_KEY.' }
     try { $valid = [Convert]::FromBase64String($key).Length -eq 32 } catch { $valid = $false }
     if (-not $valid) { throw 'LEGACYAI_CONFIG_KEY must be base64 encoding exactly 32 random bytes.' }
     if (-not (Test-Path -LiteralPath $file)) { Set-Content -LiteralPath $file -Value $key -Encoding ASCII -NoNewline }

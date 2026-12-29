@@ -7,7 +7,7 @@ param(
     [string]$DisposableLegacyDatabase,
     [string]$LegacyApplicationPath
 )
-. (Join-Path $PSScriptRoot 'integrated-common.ps1')
+. (Join-Path $PSScriptRoot 'arm64-common.ps1')
 if ($ExerciseOutage -and (-not $DisposableLegacyDatabase -or -not $LegacyApplicationPath)) {
     throw '-ExerciseOutage requires an external -LegacyApplicationPath and an explicitly disposable -DisposableLegacyDatabase.'
 }
@@ -41,36 +41,32 @@ $selected = @($registrations | Where-Object id -eq $RegistrationId)
 if ($selected.Count -ne 1 -or $selected[0].status -ne 'Ready') { throw 'Selected registration must be ready.' }
 $capability = Invoke-RestMethod "$origin/api/analysis/capabilities" -Headers $headers -TimeoutSec 10
 if (-not $capability.ready -or -not $capability.onDemand) { throw 'Real local model is not ready.' }
-$today = [TimeZoneInfo]::ConvertTimeBySystemTimeZoneId([DateTimeOffset]::UtcNow, 'Pacific Standard Time').Date
-$date = $today.ToString('yyyy-MM-dd')
-$body = @{ version = 1; applicationId = 'restaurant'; registrationId = $RegistrationId; date = $date; endDate = $date; query = 'What staffing, reservation and inventory risks are there next four weeks?' } | ConvertTo-Json
-$result = Invoke-RestMethod "$origin/api/analysis" -Method Post -Headers $headers -ContentType 'application/json' -Body $body -TimeoutSec 160
-if ($result.rangeStart -ne $date -or $result.rangeEnd -ne $today.AddDays(27).ToString('yyyy-MM-dd') -or
-    $result.explanationStatus -ne 'available' -or [string]::IsNullOrWhiteSpace($result.explanation) -or
-    $result.explanation -match '\d' -or $result.explanation.TrimEnd() -notmatch '[.!?]$') {
-    throw 'Expected the exact twenty-eight-day range and a real bounded Phi explanation without numeric inventions.'
-}
 $gateway = Get-IntegratedGateway
 $endpoint = & docker inspect $ContainerName --format '{{range .Config.Env}}{{println .}}{{end}}' |
     Where-Object { $_ -like 'LEGACYAI_DATA_ENDPOINT=*' }
 Assert-NativeSuccess 'Reading the configured private bridge origin'
 $bridge = ([uri]$endpoint.Substring('LEGACYAI_DATA_ENDPOINT='.Length)).GetLeftPart([UriPartial]::Authority)
 $dataKey = Get-IntegratedKey $state '.data-key'
-$snapshot = Invoke-RestMethod "$bridge/snapshot?id=$RegistrationId" -Headers @{ Authorization = "Bearer $dataKey" } -TimeoutSec 10
-$bookings = @($snapshot.Reservations | Where-Object { $_.StartsAt.Substring(0,10) -ge $result.rangeStart -and $_.StartsAt.Substring(0,10) -le $result.rangeEnd })
-$guests = ($bookings | ForEach-Object { [int]$_.Guests } | Measure-Object -Sum).Sum
-if ($result.reservations -ne $bookings.Count -or $result.guests -ne $guests) { throw 'Reservation quantities do not match current source records.' }
-foreach ($row in $result.dailyInventory) {
-    $dailyGuests = (@($bookings | Where-Object { $_.StartsAt.Substring(0,10) -eq $row.date }) | ForEach-Object { [int]$_.Guests } | Measure-Object -Sum).Sum
-    $stock = @($snapshot.InventoryItems | Where-Object { $_.Name -eq $row.ingredient -and $_.Date -eq $row.date })
-    if ($stock.Count -eq 1) {
-        $required = [decimal]$dailyGuests * [decimal]$stock[0].UnitsPerCover
-        $available = [decimal]$stock[0].Quantity
-        if ([decimal]$row.required -ne $required -or [decimal]$row.available -ne $available -or
-            [decimal]$row.shortfall -ne [Math]::Max([decimal]0, $required - $available)) { throw 'Daily inventory differs from independent source calculations.' }
-    }
+$bridgeHeaders = @{ Authorization = "Bearer $dataKey" }
+$schema = Invoke-RestMethod "$bridge/registrations/$RegistrationId/schema" -Headers $bridgeHeaders -TimeoutSec 30
+$collection = @($schema.collections.PSObject.Properties | Where-Object { @($_.Value).Count -gt 0 } | Select-Object -First 1)
+if ($collection.Count -ne 1) { throw 'Registered source needs one nonempty tabular schema for this check.' }
+$name = $collection[0].Name
+$body = @{ version = 1; applicationId = 'general'; registrationId = $RegistrationId;
+    query = "Count all rows in collection '$name'. Name the output RowCount. Do not filter or group." } | ConvertTo-Json
+$result = Invoke-RestMethod "$origin/api/analysis" -Method Post -Headers $headers -ContentType 'application/json' -Body $body -TimeoutSec 160
+if ($result.status -ne 'completed' -or $result.plan.collection -ne $name -or @($result.plan.measures).Count -ne 1 -or
+    $result.plan.measures[0].operation -ne 'count' -or @($result.plan.filters).Count -ne 0 -or
+    @($result.plan.groupBy).Count -ne 0 -or @($result.rows).Count -ne 1) {
+    throw 'Real local Phi did not produce the required validated unfiltered row-count plan.'
 }
-Write-Host 'PASS: key-free API, rejected cross-site requests, registered source, exact natural-language range, current reservation counts, daily inventory quantities and real local Phi.'
+$snapshot = Invoke-RestMethod "$bridge/registrations/$RegistrationId/tabular" -Method Post -Headers $bridgeHeaders `
+    -ContentType 'application/json' -Body ($result.plan | ConvertTo-Json -Depth 10) -TimeoutSec 30
+$outputName = $result.plan.measures[0].name
+if ([int]$result.rows[0].$outputName -ne @($snapshot.rows).Count) {
+    throw 'Calculated count differs from the current authorized snapshot. Source may have changed; retry.'
+}
+Write-Host 'PASS: key-free API, cross-site rejection, generic registered source, real local Phi plan, and independently checked row count.'
 if ($ExerciseOutage) {
     if (-not $DisposableLegacyDatabase) { throw 'Specify an explicitly disposable database for outage CRUD verification.' }
     $application = (Resolve-Path -LiteralPath $LegacyApplicationPath -ErrorAction Stop).Path

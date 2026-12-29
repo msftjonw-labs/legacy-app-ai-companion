@@ -1,5 +1,68 @@
 # Executed validation
 
+## General-service CLI startup
+
+The launcher readiness check now requires the integrated service's `general`
+application identifier instead of the obsolete `restaurant` identifier.
+Against the rebuilt Windows ARM64 image, `legacyai start` completed successfully
+in under one second, opened the companion URL, and refreshed the saved endpoint
+to the running container's address. The capabilities endpoint reported ready,
+and the companion page returned HTTP 200. No container recreation or
+registration changes were needed.
+
+## Registration Resolve popup
+
+The popup toolbar now reads Authorize, Resolve, Logs, Close. Browser geometry
+checks confirm equal button height/top coordinates and Close at the far right.
+Mocked checks also verify Close without grants and Windows-access authorization
+performing validation retry rather than granting permissions. The Validate
+controls and popup app selector are removed. Browser checks with multiple
+registrations confirm that each popup displays only its target app's details
+and logs, ready apps appear only in the main dropdown, unfinished apps reopen
+their own popup, and Refresh never opens a popup.
+
+The solution builds with zero warnings/errors. All four managed runners pass:
+34 unit, 30 adapter, 28 integration and nine resilience checks.
+Resolve checks cover metadata and operational consent boundaries, ambiguous
+sources, stale SQL Server targets, unsupported extensions, missing WAL sidecars,
+redacted configuration failures, persisted reports, and recovery using existing
+grants. External files/configuration remain unchanged.
+
+Isolated mocked browser checks passed for NeedsInput popup opening, popup-only
+Logs, model-independent Resolve, exact target/operation rendering, decline without
+grants, explicit approval, visible resolution errors, manual-only external
+repairs, safe text rendering and alternative-source selection in Logs.
+No JavaScript page errors occurred. The fixture is not a live application pairing;
+the installed image and existing registrations were not changed.
+Resolve uses deterministic diagnostics and consumes no model tokens.
+
+## General analysis
+
+The schema-aware integrated path builds with zero warnings/errors. Managed
+checks pass: 34 unit, 30 adapter, 26 integration and nine resilience checks.
+They cover non-restaurant SQLite/JSON registration, SQL Server selected-field
+and count-only reads, deterministic aggregates/products, column comparisons,
+numeric sorting, explicit ISO dates, invalid plans, nulls, overflow, display
+limits, source identity, missing WAL sidecars, ambiguous JSON collections and
+clarification without reading operational records.
+
+Actual cached local Phi passed synthetic collection-count, column-comparison,
+field-product-sum and undefined-business-meaning clarification checks through
+`--verify-tabular-model`. This is real
+inference on the host, not a live application or rebuilt container test.
+
+An isolated browser fixture passed generic row/aggregate rendering, displayed
+plan/evidence, clarification without fabricated observations, stale inquiry
+discard, Not now preserving pending scopes, Refresh reopening approval, and
+one explicit approval. No JavaScript page errors occurred. The fixture used
+mock APIs; deployed registrations and external application data were untouched.
+The updated integrated PowerShell test parses successfully but was not run
+against a deployed container. No live SQL Server database has been validated.
+
+See [general analysis](general-analysis.md) for bounds and the intentional
+integrated API response change. Historical deployment checks below describe
+older images, not deployment of this implementation.
+
 ## SQL Server registration
 
 The solution builds with zero warnings/errors. All four managed runners pass:

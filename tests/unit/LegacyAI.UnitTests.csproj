@@ -7,5 +7,6 @@
     <Compile Include="..\TestKit.cs" Link="TestKit.cs" />
     <Compile Include="..\..\src\LegacyAI.Service\SettingsStore.cs" Link="SettingsStore.cs" />
     <Compile Include="..\..\src\LegacyAI.Service\QueryScope.cs" Link="QueryScope.cs" />
+    <Compile Include="..\..\src\LegacyAI.Service\GeneralAnalysisService.cs" Link="GeneralAnalysisService.cs" />
   </ItemGroup>
 </Project>

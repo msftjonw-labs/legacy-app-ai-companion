@@ -1,6 +1,6 @@
 [CmdletBinding()]
 param()
-. "$PSScriptRoot\common.ps1"
+. "$PSScriptRoot\x64-common.ps1"
 Assert-WindowsAmd64
 $deployment = Read-Deployment
 try {

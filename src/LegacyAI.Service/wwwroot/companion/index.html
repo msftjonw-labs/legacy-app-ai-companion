@@ -4,27 +4,32 @@
 <body>
 <header><h1>LegacyAI local companion</h1></header>
 <p id="error" role="alert"></p>
-<section><h2>App registration</h2><p>Enter the application executable path. Clicking Start permits read-only metadata and supported configuration discovery within its directory, at most two levels deep. Operational records are not read until you authorize the discovered files or SQL Server database in the popup. You can choose Not now.</p>
+<section><h2>App registration</h2><p>Enter the application executable path. Clicking Start permits read-only metadata and supported configuration discovery within its directory, at most two levels deep. Operational records are not read until you authorize the discovered files or SQL Server database in the popup. You can close the popup without granting access.</p>
 <label>Application path <input id="path" placeholder="C:\...\LegacyApplication.exe"></label>
-<div class="registration-actions"><button id="register" title="Create a registration and permit bounded read-only metadata/configuration discovery. Operational data requires approval in the popup.">Start</button><button id="resume" title="Retry discovery and validate data access for the selected application, or the sole registration. This does not restart the service or run analysis." disabled>Validate</button><button id="remove" title="Choose an application registration to remove, or select All. Application files and data are not deleted." disabled>Remove</button><button id="logs" title="Review saved discovery, authorization and source-reading operations." aria-expanded="false" aria-controls="registration-logs">Logs</button></div>
+<div class="registration-actions"><button id="register" title="Create a registration and permit bounded read-only metadata/configuration discovery. Operational data requires approval in the popup.">Start</button></div>
 <p id="registration-progress" role="status"></p>
-<div id="registration-logs" hidden></div>
 <div id="registrations" hidden></div></section>
 <dialog id="approval-dialog" aria-labelledby="approval-title">
-<h2 id="approval-title">Read-only access approvals</h2>
+<h2 id="approval-title">App registration</h2>
+<div class="approval-actions">
+<button id="approval-authorize" type="button" disabled>Authorize</button>
+<button id="approval-resolve" type="button" disabled>Resolve</button>
+<button id="logs" title="Review saved discovery, authorization, resolution and source-reading operations." aria-expanded="false" aria-controls="registration-logs">Logs</button>
+<button id="approval-close" type="button">Close</button>
+</div>
 <p id="approval-error" role="alert"></p>
-<p>Only the scopes you explicitly approve will be read. Application files and operational data will not be modified.</p>
+<p>Resolve repairs Companion registration state and retries already-authorized checks. Only explicitly approved scopes will be read. External file changes, database settings and Windows permissions remain manual.</p>
 <div id="approval-scopes"></div>
-<button id="approval-close" type="button">Not now</button>
+<div id="registration-logs" hidden></div>
 </dialog>
 <dialog id="remove-dialog" aria-labelledby="remove-title"><form id="remove-form">
 <h2 id="remove-title">Remove application registration</h2>
 <p id="remove-error" role="alert"></p>
 <label>Application to remove <select id="remove-target" required></select></label>
 <p>Removing a registration clears its saved approvals and logs. It does not delete the installed application or its data. Selecting All removes every registration.</p>
-<button id="remove-cancel" type="button">Cancel</button><button id="remove-confirm" type="submit">Remove</button>
+<button id="remove-confirm" type="submit">Remove</button><button id="remove-cancel" type="button">Cancel</button>
 </form></dialog>
-<section><h2>Ask a question</h2><div class="application-selection"><label>Registered application <select id="application"></select></label><button id="refresh" title="Reload saved registrations and display their current status. This does not repeat discovery or run analysis.">Refresh</button></div>
+<section><h2>Ask a question</h2><div class="application-selection"><label>Registered application <select id="application"></select></label><button id="refresh" title="Reload saved registrations and display their current status. This does not repeat discovery or run analysis.">Refresh</button><button id="remove" title="Choose an application registration to remove, or select All. Application files and data are not deleted." disabled>Remove</button></div>
 <label>Ask your question <textarea id="query" maxlength="1000" placeholder="What needs attention in my operations next week?" required></textarea></label>
 <button id="analyze">Submit</button>
 <p id="progress" role="status"></p>

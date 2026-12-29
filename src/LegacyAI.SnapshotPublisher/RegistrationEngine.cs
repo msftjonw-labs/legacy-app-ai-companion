@@ -110,6 +110,63 @@ public sealed class RegistrationEngine
         lock (gate) return Discover(Log(Get(id), "Validate", "Discovery and source validation requested."));
     }
 
+    public AppRegistration Resolve(string id)
+    {
+        lock (gate)
+        {
+            var previous = Get(id);
+            var registration = Discover(Log(previous with { Source = null, Connector = null },
+                "Resolve", "Cleared cached Companion connector state and retried discovery using existing grants only. No external changes or new permissions."));
+            var actions = new List<RegistrationResolutionAction>
+            {
+                new("Companion registration " + id, "Clear cached connector state and retry already-authorized discovery/validation.", false, true)
+            };
+            if (registration.Permission is not null)
+                foreach (var scope in registration.RequestedScopes.Count > 0 ? registration.RequestedScopes : [registration.Permission])
+                    actions.Add(new(scope.Path, scope.Reason, true, false));
+            if (registration.Status == "NeedsInput")
+            {
+                var operation = registration.BlockerCode switch
+                {
+                    "ambiguous_source" => "Select the correct source in Logs. No candidate was guessed or granted access.",
+                    "missing_source" => "Declare one supported source in local configuration, or supply its path in Logs. Changes to external configuration are manual.",
+                    "ambiguous_application" => "Provide one exact application executable path. No executable was guessed.",
+                    "unsupported_source" => "Produce a consistent SQLite .db/.sqlite/.sqlite3 snapshot or named JSON record-array export; do not rename/copy a live database.",
+                    "wal_snapshot_required" => "Have the application owner arrange existing readable WAL and SHM sidecars, or produce an online-backup snapshot. Do not grant Companion source writes.",
+                    "sqlserver_configuration" or "sqlserver_source_changed" => "Manually review the declared SQL Server provider and server/database configuration. Attached files and unsupported authentication cannot be repaired by Companion.",
+                    "sqlserver_credentials" => "Have the database administrator configure a dedicated SELECT-only login or Windows identity locally. Never enter credentials in Companion.",
+                    "sqlserver_read" or "sqlserver_timeout" => "Have the database administrator check connectivity, authentication, trusted TLS, SELECT permissions and existing snapshot isolation. Companion changes no database settings.",
+                    "schema" or "schema_limit" or "empty_schema" => "Provide an unambiguous bounded schema, scoped read-only database principal, or structured export. Schema/view changes are manual.",
+                    "row_limit" or "size_limit" => "Provide a bounded complete view/export. Companion will not silently truncate calculations.",
+                    "invalid_data" or "analysis_data" => "Have the source owner provide supported scalar fields or a corrected structured export. Source records are not edited.",
+                    _ => "Review the recorded failure and correct the source/configuration manually, or supply a supported alternative source in Logs."
+                };
+                var targets = registration.BlockerCode switch
+                {
+                    "sqlserver_configuration" or "sqlserver_source_changed" =>
+                        registration.DiscoveryFiles.Where(path => !path.Equals(registration.Executable, StringComparison.OrdinalIgnoreCase)).ToArray(),
+                    "missing_source" => [Path.Combine(Path.GetDirectoryName(registration.Executable ?? registration.InputPath)!, "source.json")],
+                    "ambiguous_source" => registration.Candidates.ToArray(),
+                    _ => new[] { registration.SqlServer?.Scope ?? registration.SourcePath ?? registration.InputPath }
+                };
+                if (targets.Length == 0) targets = [registration.InputPath];
+                foreach (var target in targets) actions.Add(new(target, operation,
+                    registration.BlockerCode is not ("ambiguous_source" or "ambiguous_application"), false));
+                if (registration.BlockerCode == "wal_snapshot_required" && registration.SourcePath is not null)
+                    foreach (var suffix in new[] { "-wal", "-shm" })
+                        actions.Add(new(registration.SourcePath + suffix, "Application owner must provide existing readable sidecar or choose a consistent snapshot. Companion does not create or modify it.", true, false));
+            }
+            var summary = registration.Status == "Ready"
+                ? "Pairing validated after retry. Only Companion state was repaired; external files, database settings and permissions are unchanged."
+                : registration.Permission is not null
+                    ? "Repair stopped at the authorization boundary. Review the exact scopes below; Resolve granted nothing."
+                    : "Pairing remains blocked. Review the failure and manual steps below; no external repair was executed.";
+            return Save(Log(registration with { Resolution = new(
+                registration.Status == "Ready" ? "resolved" : registration.Permission is not null ? "authorization_required" : "manual_action_required",
+                summary, actions) }, "Resolve result", summary));
+        }
+    }
+
     public AppRegistration SelectSource(string id, string path)
     {
         lock (gate)
@@ -138,6 +195,7 @@ public sealed class RegistrationEngine
 
     private AppRegistration Discover(AppRegistration registration)
     {
+        registration = registration with { BlockerCode = null, Resolution = null };
         var accessPath = registration.InputPath;
         var accessKind = "file";
         try
@@ -158,7 +216,7 @@ public sealed class RegistrationEngine
             var executable = executables.FirstOrDefault(p => Path.GetFileName(p).Equals("RestaurantLegacyApp.exe", StringComparison.OrdinalIgnoreCase));
             if (executable is null && executables.Length == 1) executable = executables[0];
             if (executable is null)
-                return Save(registration with { Status = "NeedsInput", Message = "Select one application executable; the directory did not identify one unambiguous application." });
+                return Save(registration with { Status = "NeedsInput", BlockerCode = "ambiguous_application", Message = "Select one application executable; the directory did not identify one unambiguous application." });
             EnsureUnique(executable, registration.Id);
             RejectLinks(executable);
             registration = registration with { DiscoveryFiles = registration.DiscoveryFiles.Append(executable)
@@ -212,12 +270,14 @@ public sealed class RegistrationEngine
             registration = registration with { Candidates = candidates.Take(20).ToList() };
             var sourcePath = registration.SourcePath ?? (candidates.Count == 1 ? candidates.Single() : null);
             if (sourcePath is null)
-                return Save(registration with { Status = "NeedsInput", Message = candidates.Count == 0
+                return Save(registration with { Status = "NeedsInput", BlockerCode = candidates.Count == 0 ? "missing_source" : "ambiguous_source", Message = candidates.Count == 0
                     ? "Application identified. Supply an approved database or JSON export path; no supported source reference was found."
                     : "Multiple sources were found. Select the correct source; discovery will not guess." });
             accessPath = sourcePath;
             accessKind = "file";
             registration = registration with { SourcePath = sourcePath };
+            if (!DatabaseExtension(sourcePath) && !Path.GetExtension(sourcePath).Equals(".json", StringComparison.OrdinalIgnoreCase))
+                throw new AdapterException("unsupported_source", "Provide SQLite .db/.sqlite/.sqlite3 or a named JSON record-array export. Other file formats are unsupported.");
             registration = Log(registration, "Discovery", "Operational source identified: " + sourcePath);
             var dataScopes = DataScopes(sourcePath);
             if (!DataAllowed(sourcePath, registration))
@@ -226,14 +286,14 @@ public sealed class RegistrationEngine
                     RequestedScopes = registration.DiscoveryOnlyScope ? dataScopes : registration.RequestedScopes,
                     Message = "Application identified; its referenced data source needs your authorization." });
             RejectLinks(sourcePath);
-            registration = Log(registration, "Read", "Reading authorized source and validating reviewed mappings.");
-            var data = Read(sourcePath);
+            registration = Log(registration, "Schema", "Discovering authorized tabular schema; no application profile required.");
+            var data = TabularFileReader.Read(sourcePath);
             return Complete(registration, data, DatabaseExtension(sourcePath) ? "sqlite" : "json");
         }
         catch (UnauthorizedAccessException exception)
         {
             Trace.TraceWarning("Registration awaits Windows access: {0}", exception.GetType().Name);
-            return Save(registration with { Status = "AwaitingAuthorization", Permission = new(accessPath, accessKind,
+            return Save(registration with { Status = "AwaitingAuthorization", BlockerCode = "windows_access", Permission = new(accessPath, accessKind,
                 "Windows denied read access. Grant the bridge identity access through supported Windows permissions, then Resume. Web consent alone cannot override Windows ACLs.", true),
                 RequestedScopes = [],
                 Message = "Progress saved; waiting for Windows authorization." });
@@ -242,7 +302,7 @@ public sealed class RegistrationEngine
             exception.SqliteErrorCode == 14 && File.Exists(accessPath))
         {
             Trace.TraceWarning("Registration awaits SQLite source access: {0}", exception.SqliteErrorCode);
-            return Save(registration with { Status = "AwaitingAuthorization", Permission = new(accessPath, "file",
+            return Save(registration with { Status = "AwaitingAuthorization", BlockerCode = "sqlite_access", Permission = new(accessPath, "file",
                 "Arrange supported read access to the database and existing WAL/SHM state, then Resume. If safe read-only access is unavailable, select a vendor export instead; never grant the service source writes.", true),
                 RequestedScopes = [],
                 Message = "Progress saved; SQLite source authorization requires attention." });
@@ -250,7 +310,8 @@ public sealed class RegistrationEngine
         catch (Exception exception) when (exception is IOException or JsonException or SqliteException or AdapterException or ArgumentException)
         {
             Trace.TraceWarning("Registration requires correction: {0}", exception.GetType().Name);
-            return Save(registration with { Status = "NeedsInput", Message = "Discovery/validation failed: " + exception.Message });
+            return Save(registration with { Status = "NeedsInput", BlockerCode = exception is AdapterException adapter ? adapter.Code :
+                exception is JsonException ? "invalid_data" : "source_read", Message = "Discovery/validation failed: " + exception.Message });
         }
     }
 
@@ -261,7 +322,7 @@ public sealed class RegistrationEngine
                 candidate.ConnectionName == registration.SqlServer.ConnectionName);
         reference ??= candidates.Count == 1 && files.Count == 0 ? candidates[0] : null;
         if (reference is null)
-            return Save(registration with { Status = "NeedsInput", Source = null, Connector = null, Permission = null, RequestedScopes = [],
+            return Save(registration with { Status = "NeedsInput", BlockerCode = "ambiguous_source", Source = null, Connector = null, Permission = null, RequestedScopes = [],
                 Candidates = files.Concat(candidates.Select(candidate => candidate.Scope)).Take(20).ToList(),
                 Message = "No unambiguous SQL Server reference was found. Configure one declared connection string, or select a supported file export in Logs; no database connection was attempted." });
         registration = Log(registration with { SqlServer = reference, SourcePath = reference.ConfigurationPath,
@@ -270,7 +331,7 @@ public sealed class RegistrationEngine
         if (!SqlAllowed(registration))
         {
             var permission = new RegistrationPermission(reference.Scope, "database",
-                "Read reviewed mapped records from this SQL Server/database. " +
+                "Read bounded selected records from this SQL Server/database. " +
                 (reference.IntegratedSecurity ? "Use the host bridge's Windows identity. " : "Use the login declared in local configuration; credentials remain on the host. ") +
                 "Requires SELECT permission, trusted TLS, and existing snapshot isolation. No database writes or permission changes.");
             return Save(registration with { Status = "AwaitingAuthorization", Permission = permission, RequestedScopes = [permission],
@@ -284,9 +345,6 @@ public sealed class RegistrationEngine
             var schema = adapter.DiscoverAsync(definition, timeout.Token).GetAwaiter().GetResult();
             var data = new RawData();
             foreach (var collection in schema.Collections) data.Schemas[collection.Key] = collection.Value;
-            var mappings = BuildMappings(data);
-            if (mappings.ContainsKey("reservations"))
-                data = adapter.ReadRawAsync(definition with { Mappings = mappings }, timeout.Token).GetAwaiter().GetResult();
             return Complete(registration, data, "sqlserver");
         }
         catch (OperationCanceledException) when (timeout.IsCancellationRequested)
@@ -298,20 +356,94 @@ public sealed class RegistrationEngine
     private AppRegistration Complete(AppRegistration registration, RawData data, string connector)
     {
         var mappings = BuildMappings(data);
-        if (!mappings.ContainsKey("reservations"))
-            return Save(registration with { Status = "NeedsInput", Message = "Source is readable, but no validated reservation mapping exists. Supply a vendor export or a reviewed connector profile.", Connector = null });
+        if (data.Schemas.Count == 0 || !data.Schemas.Values.Any(columns => columns.Count > 0))
+            return Save(registration with { Status = "NeedsInput", BlockerCode = "empty_schema", Source = null, Connector = null,
+                Message = "Source is readable but has no discoverable tabular schema. Provide a structured source with named fields." });
         var source = new SourceDefinition
         {
-            Id = registration.Id, ApplicationId = "restaurant", DisplayName = registration.DisplayName ?? "Restaurant",
-            AdapterType = "http", MappingVersion = "reviewed-restaurant-v2", Enabled = true, Mappings = mappings
+            Id = registration.Id, ApplicationId = registration.Id, DisplayName = registration.DisplayName ?? "Application",
+            AdapterType = "http", MappingVersion = "tabular-v1", Enabled = true, Mappings = mappings
         };
-        var normalized = Normalizer.Normalize(source, "host-bridge", data, null);
-        _ = new RestaurantRules().Evaluate(normalized.Snapshot,
-            RestaurantRules.WeekOf(DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeBySystemTimeZoneId(DateTimeOffset.UtcNow, source.TimeZone).DateTime)), source.TimeZone, source.Rules);
         return Save(registration with { Status = "Ready", Permission = null, RequestedScopes = [], Source = source,
             LastReadAt = DateTimeOffset.UtcNow,
             Connector = "reviewed-read-only-" + connector,
-            Message = "Reviewed connector template assembled; mapped source records validated. Ready for analysis; unmapped entities remain explicitly unobserved." });
+            Message = "Authorized tabular schema discovered. Ready for general read-only analysis; field meanings are not assumed." });
+    }
+
+    public TabularSchema Schema(string id)
+    {
+        lock (gate)
+        {
+            var registration = Authorized(id);
+            try
+            {
+                RawData data;
+                if (registration.SqlServer is null) data = TabularFileReader.Read(registration.SourcePath!);
+                else
+                {
+                    var schema = SqlAdapter(registration).DiscoverAsync(SqlDefinition(registration), default).GetAwaiter().GetResult();
+                    data = new RawData();
+                    foreach (var entry in schema.Collections) data.Schemas.Add(entry.Key, entry.Value);
+                }
+                Save(Log(registration, "Schema", "Authorized tabular schema read; no application profile required."));
+                return new(id, data.Schemas);
+            }
+            catch (Exception exception) when (exception is AdapterException or IOException or UnauthorizedAccessException or SqliteException or JsonException)
+            {
+                Save(Log(registration with { Status = "NeedsInput", Resolution = null, BlockerCode = exception is AdapterException failure ? failure.Code : "source_read",
+                    Message = "Schema read failed; review access and source configuration." },
+                    "Schema failure", exception is AdapterException adapter ? adapter.Message : "Source schema could not be read."));
+                throw;
+            }
+        }
+    }
+
+    public TabularSnapshot Tabular(string id, TabularPlan plan)
+    {
+        lock (gate)
+        {
+            var registration = Authorized(id);
+            var schema = Schema(id);
+            var fields = TabularAnalysis.Validate(plan, schema.Collections);
+            if (!string.IsNullOrWhiteSpace(plan.Clarification))
+                throw new AdapterException("analysis_plan", "Clarification plans must not read operational records.");
+            try
+            {
+                RawData data;
+                if (registration.SqlServer is null)
+                    data = TabularFileReader.Read(registration.SourcePath!, plan.Collection, fields);
+                else
+                {
+                    var definition = SqlDefinition(registration) with { Mappings = new() { ["tabular"] = new()
+                    { Collection = plan.Collection, Fields = fields.ToDictionary(field => field, field => field) } } };
+                    data = SqlAdapter(registration).ReadTabularAsync(definition, default).GetAwaiter().GetResult();
+                }
+                var observed = DateTimeOffset.UtcNow;
+                Save(Log(registration with { LastReadAt = observed }, "Read",
+                    "Authorized selected tabular fields read for a validated analysis plan. Record contents are not logged."));
+                return new(id, observed, data[plan.Collection]);
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or SqliteException or JsonException or AdapterException)
+            {
+                Save(Log(registration with { Status = "NeedsInput", Resolution = null, BlockerCode = exception is AdapterException failure ? failure.Code : "source_read",
+                    Message = "Selected source read failed; previous observations are stale." },
+                    "Read failure", exception is AdapterException adapter ? adapter.Message : "Selected source could not be read."));
+                throw;
+            }
+        }
+    }
+
+    private AppRegistration Authorized(string id)
+    {
+        var registration = Get(id);
+        if (registration.Status != "Ready" || registration.SourcePath is null ||
+            !(registration.SqlServer is null ? DataAllowed(registration.SourcePath, registration) : SqlAllowed(registration)))
+            throw new AdapterException("unauthorized_source", "Registration is not ready or source access is not authorized.");
+        RejectLinks(registration.SourcePath);
+        if (registration.SqlServer is null && DatabaseExtension(registration.SourcePath))
+            foreach (var suffix in new[] { "-wal", "-shm" })
+                if (File.Exists(registration.SourcePath + suffix)) RejectLinks(registration.SourcePath + suffix);
+        return registration;
     }
 
     public RawData Snapshot(string id)
@@ -335,14 +467,17 @@ public sealed class RegistrationEngine
             catch (UnauthorizedAccessException exception)
             {
                 Trace.TraceWarning("Registered source awaits renewed Windows access: {0}", exception.GetType().Name);
-                Save(registration with { Status = "AwaitingAuthorization", Permission = new(registration.SourcePath, "file",
+                Save(registration with { Status = "AwaitingAuthorization", Resolution = null, BlockerCode = "windows_access",
+                    Permission = new(registration.SourcePath, "file",
                     "Restore Windows read access for the bridge identity, then Resume.", true), Message = "Source access changed; previous observations are stale." });
                 throw;
             }
             catch (Exception exception) when (exception is IOException or SqliteException or AdapterException or JsonException or ArgumentException)
             {
                 Trace.TraceWarning("Registered source failed: {0}", exception.GetType().Name);
-                Save(registration with { Status = "NeedsInput", Message = "Source read failed; previous observations are stale. " + exception.Message });
+                Save(registration with { Status = "NeedsInput", Resolution = null,
+                    BlockerCode = exception is AdapterException failure ? failure.Code : "source_read",
+                    Message = "Source read failed; previous observations are stale. " + exception.Message });
                 throw;
             }
         }
@@ -420,7 +555,7 @@ public sealed class RegistrationEngine
 
     private static List<RegistrationPermission> DataScopes(string path)
     {
-        var scopes = new List<RegistrationPermission> { new(path, "file", "Read operational records using the reviewed connector. No source writes.") };
+        var scopes = new List<RegistrationPermission> { new(path, "file", "Read bounded selected operational records using the read-only connector. No source writes.") };
         if (DatabaseExtension(path))
             foreach (var suffix in new[] { "-wal", "-shm" })
                 scopes.Add(new(path + suffix, "file", "Read this SQLite sidecar if present, including if the application creates it later. No source writes."));

@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>LegacyAI Setup</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <main>
+    <h1>LegacyAI Setup</h1>
+    <p>Run preflight checks before starting the local inference companion.</p>
+    <section class="actions">
+      <button id="checkBtn" type="button">Run preflight checks</button>
+      <button id="startBtn" type="button" disabled>Start companion</button>
+    </section>
+    <p id="statusLine" class="status">Waiting to run checks.</p>
+    <table id="resultsTable" hidden>
+      <thead>
+        <tr>
+          <th>Check</th>
+          <th>Status</th>
+          <th>Message</th>
+          <th>Fix</th>
+        </tr>
+      </thead>
+      <tbody id="resultsBody"></tbody>
+    </table>
+  </main>
+  <script src="/app.js"></script>
+</body>
+</html>

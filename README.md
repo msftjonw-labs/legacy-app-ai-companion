@@ -50,8 +50,8 @@ Use my existing checkout if available; otherwise clone it into a trusted local
 directory. Read its README and deployment documentation first. Detect Windows
 architecture, verify prerequisites, and use the matching existing deployment.
 
-For ARM64, use scripts\install-integrated.ps1, reuse approved cached model
-assets if available, and run legacyai start. For x64, use scripts\install.ps1
+For ARM64, use scripts\arm64-install.ps1, reuse approved cached model
+assets if available, and run legacyai start. For x64, use scripts\x64-install.ps1
 and scripts\start.ps1, following the deployment documentation for configuration
 and lifecycle commands.
 
@@ -93,7 +93,7 @@ do not bypass protections or enable features automatically.
    model, and CLI:
 
    ```powershell
-   .\scripts\install-integrated.ps1
+   .\scripts\arm64-install.ps1
    ```
 
    Initial installation downloads Windows images, runtime components, and model
@@ -106,9 +106,10 @@ do not bypass protections or enable features automatically.
 legacyai start
 ```
 
-   Start waits for service/model readiness and opens the registration webpage
-   at its private container URL. From the checkout, `.\legacyai start` also works
-   without opening a new terminal.
+   Start opens a host-side setup webpage that runs preflight checks before
+   starting the container lifecycle. After checks pass, click **Start companion**
+   to launch the service and automatically redirect to the registration webpage.
+   From the checkout, `.\legacyai start` also works without opening a new terminal.
 5. Follow **Register a legacy app and ask questions** below. No legacy application
    is installed or modified by this installation.
 
@@ -136,7 +137,7 @@ legacyai start
    ```powershell
    $state = 'C:\LegacyAI\state'
    $published = 'C:\LegacyAI\published'
-   .\scripts\install.ps1 -StatePath $state -Isolation hyperv
+   .\scripts\x64-install.ps1 -StatePath $state -Isolation hyperv
    ```
 
    The installer builds the Windows image and host SQLite snapshot publisher.
@@ -185,18 +186,23 @@ or modify the legacy application.
 
 ## Manage the companion
 
-The integrated ARM64 deployment uses three commands:
+The integrated ARM64 deployment uses five commands:
 
 ```text
 legacyai start
 legacyai stop
 legacyai restart
+legacyai check
+legacyai setup
 ```
 
-Start waits for readiness and opens the webpage. Stop shuts down the companion,
-model, and host bridge, leaving the legacy app running. Restart preserves
-registrations and recreates the service from the installed image; it does not
-rebuild code changes. The x64 deployment uses its separate lifecycle scripts.
+Start/restart open a host-side setup webpage that runs preflight checks and then
+launches the companion on demand. `legacyai check` runs only preflight checks in
+the terminal. `legacyai setup` opens the setup webpage without restarting first.
+Stop shuts down the companion, model, and host bridge, leaving the legacy app
+running. Restart preserves registrations and recreates the service from the
+installed image; it does not rebuild code changes. The x64 deployment uses its
+separate lifecycle scripts.
 
 ---
 
@@ -207,49 +213,77 @@ rebuild code changes. The x64 deployment uses its separate lifecycle scripts.
    configuration discovery within its directory, at most two levels deep.
 3. Review the popup. It lists metadata/configuration files already read and
    the operational files or SQL Server database requiring authorization, including
-   exact SQLite sidecar paths. Click **Authorize all** once, or **Not now** / Escape to decline.
+   exact SQLite sidecar paths. The top row contains **Authorize**, **Resolve**,
+   **Logs**, and **Close** at the right. Click **Authorize** for the selected
+   application, or **Close** / Escape to leave permissions pending.
    Operational records are not read before approval.
+   If pairing is blocked, click **Resolve** to repair Companion's cached connector
+   state and retry already-authorized checks. It lists exact scopes/operations
+   requiring approval and external corrections that must be performed manually.
+   Open **Logs** inside this popup for history and alternative source selection.
 4. When the app is ready, select it under **Registered application**, enter
    your question, and click **Submit**.
 
-The companion reads current authorized data, interprets the inquiry within its
-supported capabilities, calculates evidence, and returns an explanation.
-For example: "What staffing and inventory risks are there next week?"
+The companion discovers the authorized tabular schema and uses local Phi to
+translate your question into a constrained analysis plan. It validates the plan,
+reads only selected fields, and calculates the answer deterministically. No
+application-specific profile or reservation mapping is required.
+
+For example: "List products where Quantity is below LowStockThreshold" or
+"Sum Quantity times Price." If a field's business meaning is uncertain, it asks
+for clarification; put that meaning in your next question. Answers show the
+executed plan, source/matching row counts, observation time, and calculated results.
 
 **Controls**
 
-- **Logs:** review discovery, authorization, validation, and source-read history.
-- **Validate:** retry discovery and validation; it does not restart the service.
+- **Resolve** (registration popup): diagnose blockers, clear/rebuild Companion
+  connector state, and retry existing grants. It never grants new access, edits
+  application files, changes database settings, or installs dependencies.
+- **Logs** (registration popup): review discovery, authorization, resolution,
+  validation, and source-read history for this app only. Use Resolve to retry checks.
 - **Refresh:** beside the application dropdown; reload saved registration status.
-- **Remove:** choose an application or **All** in a popup to remove registration
+- **Remove:** next to **Refresh** beside the registered-app dropdown, choose an application or **All** in a popup to remove registration
   state, approvals, and logs, without deleting application files or data.
 
-Duplicate registrations are rejected. **Review read-only access** reopens pending
-approvals. Ambiguous or unsupported sources need corrective input in Logs.
+Duplicate registrations are rejected. Each popup belongs to one app and has no
+app-switching dropdown. Registered apps appear in the main dropdown, not as
+registration cards. **Open registration** reopens an unfinished app's own popup.
+Refresh reloads status without opening a popup. Ambiguous or unsupported sources need
+corrective input in popup Logs. Resolve uses deterministic connector diagnostics
+and no model tokens; it cannot add missing connector support or bypass permissions.
 
 ## Limitations and safety
 
 - Automatic registration supports **SQLite, SQL Server, and JSON operational
-  exports**, with reviewed restaurant mappings and rules. Other apps and domains
-  need additional connector and analysis support.
+  exports** with discoverable tabular schemas. No per-application analysis
+  profiles are needed; unsupported storage still needs another connector.
+- General analysis supports one collection at a time: selected rows, AND filters,
+  column comparisons, grouping, count/sum/average/min/max, field products, sorting,
+  and up to 100 displayed rows. Complete reads are bounded to 10,000 rows and
+  16 MiB; exceeding these limits fails instead of silently truncating calculations.
+- Joins, forecasts, arbitrary SQL, and inferred business rules are not supported.
+  Units, currency, thresholds, and causal meanings are not invented. Null or
+  non-numeric values in numeric measures fail explicitly.
 - SQL Server supports Windows integrated authentication and locally declared SQL
   logins. It requires SELECT permissions, trusted TLS, and existing snapshot
   isolation. See [SQL Server setup](docs/adapters.md#sql-server).
 - Next connector priorities are ODBC, Access, CSV/Excel/XML exports, and additional
-  read-only vendor APIs; each needs validated mappings and analysis semantics.
+  read-only vendor APIs; each must expose authorized, validated tabular data.
 - Discovery recognizes `restaurant-data.json`, `source.json`, `appsettings.json`, and
   `*.config.json`, plus SQL Server connection strings in the executable's
   `.config` file. Finding an executable does not guarantee a usable data source.
 - Results are on-demand snapshots, not continuous monitoring or guaranteed alerts.
-- The model explains findings; calculated evidence is authoritative. Questions
-  and date interpretation are limited to documented capabilities.
+- The model proposes plans; validated execution owns numbers. Relative date
+  periods may need explicit ISO date bounds. Invalid model plans get one bounded
+  correction attempt, then an explicit error; there is no fabricated fallback.
 - There are no automatic edits, approvals, or scheduling changes in the legacy app.
 - Web consent cannot bypass Windows or database permissions.
 - The integrated webpage has no sign-in. Keep its endpoint private and trusted.
   The host bridge uses a separate credential that must not be entered into chat.
 
 See [limitations](docs/limitations.md), [security](docs/security.md), and
-[restaurant analysis semantics](docs/restaurant.md).
+[general analysis](docs/general-analysis.md). The separate x64 dashboard retains
+its existing mapped restaurant analysis.
 
 ## Validation and repository hygiene
 

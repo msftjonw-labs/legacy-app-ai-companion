@@ -56,9 +56,12 @@ public static class HostBridge
         });
         app.MapPost("/registrations/{id}/authorize", (string id, RegistrationEngine engine) => engine.Authorize(id));
         app.MapPost("/registrations/{id}/resume", (string id, RegistrationEngine engine) => engine.Resume(id));
+        app.MapPost("/registrations/{id}/resolve", (string id, RegistrationEngine engine) => engine.Resolve(id));
         app.MapPost("/registrations/{id}/source", (string id, PathRequest request, RegistrationEngine engine) => engine.SelectSource(id, request.Path));
         app.MapPost("/registrations/{id}/application", (string id, PathRequest request, RegistrationEngine engine) => engine.SelectApplication(id, request.Path));
         app.MapGet("/snapshot", (string id, RegistrationEngine engine) => engine.Snapshot(id));
+        app.MapGet("/registrations/{id}/schema", (string id, RegistrationEngine engine) => engine.Schema(id));
+        app.MapPost("/registrations/{id}/tabular", (string id, TabularPlan plan, RegistrationEngine engine) => engine.Tabular(id, plan));
         return app;
     }
 
